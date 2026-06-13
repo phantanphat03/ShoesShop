@@ -1,0 +1,556 @@
+using Microsoft.EntityFrameworkCore;
+using ShoesShop.Api.Data;
+using ShoesShop.Api.DTOs;
+using ShoesShop.Api.Extensions;
+using ShoesShop.Api.Interfaces;
+using ShoesShop.Api.Models;
+
+
+namespace ShoesShop.Api.Services
+{
+    public class OrderService : IOrderService
+    {
+        private readonly AppDbContext _context;
+        private readonly IPayOSService _payosService;
+        private readonly IVNPayService _vnpayService;
+        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly ILogger<OrderService> _logger;
+
+        public OrderService(
+            AppDbContext context,
+            IPayOSService payosService,
+            IVNPayService vnpayService,
+            IServiceScopeFactory scopeFactory,
+            ILogger<OrderService> logger)
+        {
+            _context = context;
+            _payosService = payosService;
+            _vnpayService = vnpayService;
+            _scopeFactory = scopeFactory;
+            _logger = logger;
+        }
+
+        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> CreateOrderAsync(int userId, OrderCreateRequestDto payload)
+        {
+            var cart = await _context.Carts.FirstOrDefaultAsync(c => c.UserId == userId);
+            if (cart == null) return (false, "Không tìm thấy giỏ hàng", null);
+
+            var cartItems = await _context.CartItems
+                .Include(ci => ci.Inventory)
+                    .ThenInclude(inv => inv.Product)
+                .Where(ci => ci.CartId == cart.Id && payload.CartItemIds.Contains(ci.Id))
+                .ToListAsync();
+
+            var foundIds = cartItems.Select(ci => ci.Id).ToHashSet();
+            var invalidIds = payload.CartItemIds.Except(foundIds).ToList();
+
+            if (invalidIds.Any())
+            {
+                return (false, $"CartItem không hợp lệ: {string.Join(", ", invalidIds)}", null);
+            }
+
+            decimal totalPrice = 0;
+            foreach (var item in cartItems)
+            {
+                var inv = item.Inventory;
+                if (inv.Quantity < item.Quantity)
+                {
+                    return (false, $"Sản phẩm '{inv.Product.Name}' size {inv.Size} không đủ tồn kho.", null);
+                }
+                totalPrice += item.Quantity * inv.Product.Price;
+            }
+
+            bool isOnlinePayment = payload.PaymentMethod == "PAYOS" || payload.PaymentMethod == "VNPAY";
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            try
+            {
+                var order = new Order
+                {
+                    UserId = userId,
+                    CustomerName = payload.CustomerName,
+                    PhoneNumber = payload.PhoneNumber,
+                    Address = payload.Address,
+                    TotalPrice = totalPrice,
+                    OrderCode = $"{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}{Random.Shared.Next(100, 999)}",
+                    PaymentMethod = payload.PaymentMethod,
+                    Status = isOnlinePayment ? "PENDING_PAYMENT" : "PENDING",
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                _context.Orders.Add(order);
+                await _context.SaveChangesAsync();
+
+                foreach (var item in cartItems)
+                {
+                    var orderItem = new OrderItem
+                    {
+                        OrderId = order.Id,
+                        InventoryId = item.InventoryId,
+                        Quantity = item.Quantity,
+                        Price = item.Inventory.Product.Price
+                    };
+                    _context.OrderItems.Add(orderItem);
+
+                    item.Inventory.Quantity -= item.Quantity;
+                    _context.Inventories.Update(item.Inventory);
+                }
+
+                _context.CartItems.RemoveRange(cartItems);
+                await _context.SaveChangesAsync();
+
+                var responseDto = new OrderResponseDto
+                {
+                    Id = order.Id,
+                    OrderCode = order.OrderCode,
+                    Status = order.Status,
+                    TotalPrice = order.TotalPrice
+                };
+
+                if (payload.PaymentMethod == "PAYOS")
+                {
+                    var paymentDict = await _payosService.CreatePaymentLink(order.Id, totalPrice, order.OrderCode);
+                    
+                    responseDto.PaymentUrl = paymentDict.CheckoutUrl;
+                    responseDto.QrCode = paymentDict.QrCode;
+                    responseDto.ExpiredAt = paymentDict.ExpiredAt?.ToString();
+
+                    _ = Task.Run(() => AutoCancelPayOsOrderAsync(order.Id));
+                }
+                else if (payload.PaymentMethod == "VNPAY")
+                {
+                    var vnpayUrl = _vnpayService.CreatePaymentUrl(order.OrderCode, totalPrice, "127.0.0.1");
+                    responseDto.VnPayUrl = vnpayUrl;
+                }
+
+                await transaction.CommitAsync();
+                return (true, "Tạo đơn hàng thành công", responseDto);
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+                _logger.LogError(ex, "Lỗi khi tạo đơn hàng");
+                throw;
+            }
+        }
+
+        public async Task<(bool IsSuccess, string Message, IEnumerable<OrderResponseDto>? Data)> GetMyOrdersAsync(int userId)
+        {
+            var orders = await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(oi => oi.Inventory)
+                        .ThenInclude(inv => inv.Product)
+                .Where(o => o.UserId == userId)
+                .OrderByDescending(o => o.CreatedAt)
+                .Select(o => new OrderResponseDto
+                {
+                    Id = o.Id,
+                    OrderCode = o.OrderCode,
+                    Status = o.Status,
+                    TotalPrice = o.TotalPrice,
+                    PaymentMethod = o.PaymentMethod,
+                    CreatedAt = o.CreatedAt,
+                    Items = o.Items.Select(oi => new OrderItemDto
+                    {
+                        Id = oi.Id,
+                        Name = oi.Inventory.Product.Name,
+                        ImageURL = oi.Inventory.Product.ImageURL,
+                        Size = oi.Inventory.Size,
+                        Quantity = oi.Quantity,
+                        Price = oi.Price,
+                        ItemTotalPrice = oi.Price * oi.Quantity
+                    }).ToList()
+                })
+                .ToListAsync();
+
+            return (true, "Thành công", orders);
+        }
+
+        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> GetOrderDetailAsync(int userId, string orderIdOrCode)
+        {
+            var order = await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(oi => oi.Inventory)
+                        .ThenInclude(inv => inv.Product)
+                .FirstOrDefaultAsync(o => (o.Id.ToString() == orderIdOrCode || o.OrderCode == orderIdOrCode) && o.UserId == userId);
+
+            if (order == null)
+            {
+                return (false, "Không tìm thấy đơn hàng", null);
+            }
+
+            var responseDto = new OrderResponseDto
+            {
+                Id = order.Id,
+                OrderCode = order.OrderCode,
+                Status = order.Status,
+                TotalPrice = order.TotalPrice,
+                CustomerName = order.CustomerName,
+                PhoneNumber = order.PhoneNumber,
+                Address = order.Address,
+                PaymentMethod = order.PaymentMethod,
+                AdminNote = order.AdminNote,
+                CreatedAt = order.CreatedAt,
+                Items = order.Items.Select(oi => new OrderItemDto
+                {
+                    Id = oi.Id,
+                    Name = oi.Inventory.Product.Name,
+                    ImageURL = oi.Inventory.Product.ImageURL,
+                    Size = oi.Inventory.Size,
+                    Quantity = oi.Quantity,
+                    Price = oi.Inventory.Product.Price,
+                    ItemTotalPrice = oi.Inventory.Product.Price * oi.Quantity
+                }).ToList()
+            };
+
+            return (true, "Thành công", responseDto);
+        }
+
+        public async Task<(bool IsSuccess, string Message)> CancelOrderAsync(int userId, int orderId)
+        {
+            var order = await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(oi => oi.Inventory)
+                .FirstOrDefaultAsync(o => o.Id == orderId && o.UserId == userId);
+
+            if (order == null)
+            {
+                return (false, "Không tìm thấy đơn hàng");
+            }
+
+            if (order.Status != "PENDING" && order.Status != "PENDING_PAYMENT")
+            {
+                return (false, $"Không thể hủy đơn hàng ở trạng thái '{order.Status}'");
+            }
+
+                foreach (var item in order.Items)
+            {
+                if (item.Inventory != null)
+                {
+                    item.Inventory.Quantity += item.Quantity;
+                    _context.Inventories.Update(item.Inventory);
+                }
+            }
+
+            order.Status = "CANCELLED";
+            _context.Orders.Update(order);
+            await _context.SaveChangesAsync();
+
+            return (true, "Hủy đơn hàng thành công");
+        }
+
+        public async Task<(bool IsSuccess, string Message, PaginatedOrderResponseDto? Data)> GetAllOrdersAsync(int page, int limit, string? status, string? search, string? dateFrom, string? dateTo)
+        {
+            var query = _context.Orders.AsQueryable();
+
+            if (!string.IsNullOrEmpty(status))
+                query = query.Where(o => o.Status == status);
+
+            if (!string.IsNullOrEmpty(search))
+                query = query.Where(o => o.CustomerName.Contains(search) || o.PhoneNumber.Contains(search) || o.OrderCode.Contains(search));
+
+            if (!string.IsNullOrEmpty(dateFrom) && DateTime.TryParse(dateFrom, out var fromDate))
+                query = query.Where(o => o.CreatedAt >= fromDate);
+
+            if (!string.IsNullOrEmpty(dateTo) && DateTime.TryParse(dateTo, out var toDate))
+            {
+                var toDateEnd = toDate.Date.AddDays(1).AddTicks(-1);
+                query = query.Where(o => o.CreatedAt <= toDateEnd);
+            }
+
+            var total = await query.CountAsync();
+            var orders = await query
+                .OrderByDescending(o => o.CreatedAt)
+                .Skip((page - 1) * limit)
+                .Take(limit)
+                .Select(o => new OrderResponseDto
+                {
+                    Id = o.Id,
+                    OrderCode = o.OrderCode,
+                    Status = o.Status,
+                    TotalPrice = o.TotalPrice,
+                    CustomerName = o.CustomerName,
+                    PhoneNumber = o.PhoneNumber,
+                    Address = o.Address,
+                    PaymentMethod = o.PaymentMethod,
+                    AdminNote = o.AdminNote,
+                    CreatedAt = o.CreatedAt
+                })
+                .ToListAsync();
+
+            return (true, "Thành công", new PaginatedOrderResponseDto
+            {
+                Total = total,
+                Page = page,
+                Limit = limit,
+                Orders = orders
+            });
+        }
+
+        public async Task<(bool IsSuccess, string Message, byte[]? Data)> ExportOrdersCsvAsync(string? status, string? search, string? dateFrom, string? dateTo)
+        {
+            var query = _context.Orders.AsQueryable();
+
+            if (!string.IsNullOrEmpty(status))
+                query = query.Where(o => o.Status == status);
+
+            if (!string.IsNullOrEmpty(search))
+                query = query.Where(o => o.CustomerName.Contains(search) || o.PhoneNumber.Contains(search) || o.OrderCode.Contains(search));
+
+            if (!string.IsNullOrEmpty(dateFrom) && DateTime.TryParse(dateFrom, out var fromDate))
+                query = query.Where(o => o.CreatedAt >= fromDate);
+
+            if (!string.IsNullOrEmpty(dateTo) && DateTime.TryParse(dateTo, out var toDate))
+            {
+                var toDateEnd = toDate.Date.AddDays(1).AddTicks(-1);
+                query = query.Where(o => o.CreatedAt <= toDateEnd);
+            }
+
+            var orders = await query
+                .OrderByDescending(o => o.CreatedAt)
+                .ToListAsync();
+
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Mã đơn,Khách hàng,SĐT,Địa chỉ,Trạng thái,Tổng tiền (VND),Ngày tạo,Ghi chú");
+
+            foreach (var o in orders)
+            {
+                var orderCode = !string.IsNullOrEmpty(o.OrderCode) ? o.OrderCode : $"#{o.Id}";
+                var createdAtStr = o.CreatedAt.ToString("dd/MM/yyyy HH:mm");
+                var address = $"\"{o.Address?.Replace("\"", "\"\"")}\"";
+                var note = $"\"{o.AdminNote?.Replace("\"", "\"\"")}\"";
+                
+                sb.AppendLine($"{orderCode},{o.CustomerName},{o.PhoneNumber},{address},{o.Status},{(int)o.TotalPrice},{createdAtStr},{note}");
+            }
+
+            var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+            return (true, "Xuất CSV thành công", bytes);
+        }
+
+        private static readonly Dictionary<string, List<string>> AllowedTransitions = new()
+        {
+            { "PENDING", new List<string> { "PROCESSING", "CANCELLED" } },
+            { "PENDING_PAYMENT", new List<string> { "CANCELLED" } },
+            { "PAID", new List<string> { "PROCESSING", "COMPLETED" } },
+            { "PROCESSING", new List<string> { "COMPLETED", "CANCELLED" } }
+        };
+
+        public async Task<(bool IsSuccess, string Message, BulkUpdateResultDto? Data)> BulkUpdateStatusAsync(BulkUpdateStatusRequestDto payload)
+        {
+            int updated = 0;
+            int skipped = 0;
+            
+            var orders = await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(i => i.Inventory)
+                        .ThenInclude(inv => inv.Product)
+                .Where(o => payload.OrderIds.Contains(o.Id))
+                .ToListAsync();
+
+            foreach (var order in orders)
+            {
+                if (!AllowedTransitions.TryGetValue(order.Status, out var allowed) || !allowed.Contains(payload.Status))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (payload.Status == "COMPLETED")
+                {
+                    foreach (var item in order.Items)
+                    {
+                        if (item.Inventory?.Product != null)
+                        {
+                            item.Inventory.Product.SoldCount += item.Quantity;
+                            _context.Products.Update(item.Inventory.Product);
+                        }
+                    }
+                }
+                
+                if (payload.Status == "CANCELLED")
+                {
+                    foreach (var item in order.Items)
+                    {
+                        if (item.Inventory != null)
+                        {
+                            item.Inventory.Quantity += item.Quantity;
+                            _context.Inventories.Update(item.Inventory);
+                        }
+                    }
+                }
+
+                order.Status = payload.Status;
+                _context.Orders.Update(order);
+                updated++;
+            }
+
+            if (updated > 0)
+                await _context.SaveChangesAsync();
+
+            return (true, "Cập nhật hàng loạt thành công", new BulkUpdateResultDto { Updated = updated, Skipped = skipped });
+        }
+
+        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> GetAdminOrderDetailAsync(int orderId)
+        {
+            var order = await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(oi => oi.Inventory)
+                        .ThenInclude(inv => inv.Product)
+                .FirstOrDefaultAsync(o => o.Id == orderId);
+
+            if (order == null)
+            {
+                return (false, "Không tìm thấy đơn hàng", null);
+            }
+
+            var responseDto = new OrderResponseDto
+            {
+                Id = order.Id,
+                OrderCode = order.OrderCode,
+                Status = order.Status,
+                TotalPrice = order.TotalPrice,
+                CustomerName = order.CustomerName,
+                PhoneNumber = order.PhoneNumber,
+                Address = order.Address,
+                PaymentMethod = order.PaymentMethod,
+                AdminNote = order.AdminNote,
+                CreatedAt = order.CreatedAt,
+                Items = order.Items.Select(i => new OrderItemDto
+                {
+                    Id = i.Id,
+                    Name = i.Inventory?.Product?.Name ?? "",
+                    ImageURL = i.Inventory?.Product?.ImageURL ?? "",
+                    Size = i.Inventory?.Size ?? "",
+                    Quantity = i.Quantity,
+                    Price = i.Price,
+                    ItemTotalPrice = i.Price * i.Quantity
+                }).ToList()
+            };
+
+            return (true, "Thành công", responseDto);
+        }
+
+        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> UpdateOrderStatusAsync(int orderId, UpdateStatusRequestDto payload)
+        {
+            var order = await _context.Orders
+                .Include(o => o.Items)
+                    .ThenInclude(oi => oi.Inventory)
+                        .ThenInclude(inv => inv.Product)
+                .FirstOrDefaultAsync(o => o.Id == orderId);
+
+            if (order == null)
+                return (false, "Không tìm thấy đơn hàng", null);
+
+            if (!AllowedTransitions.TryGetValue(order.Status, out var allowed) || !allowed.Contains(payload.Status))
+                return (false, $"Không thể chuyển từ '{order.Status}' sang '{payload.Status}'", null);
+
+            if (payload.Status == "COMPLETED")
+            {
+                foreach (var item in order.Items)
+                {
+                    if (item.Inventory?.Product != null)
+                    {
+                        item.Inventory.Product.SoldCount += item.Quantity;
+                        _context.Products.Update(item.Inventory.Product);
+                    }
+                }
+            }
+
+            if (payload.Status == "CANCELLED")
+            {
+                foreach (var item in order.Items)
+                {
+                    if (item.Inventory != null)
+                    {
+                        item.Inventory.Quantity += item.Quantity;
+                        _context.Inventories.Update(item.Inventory);
+                    }
+                }
+            }
+
+            order.Status = payload.Status;
+            _context.Orders.Update(order);
+            await _context.SaveChangesAsync();
+
+            var (_, _, updatedOrder) = await GetAdminOrderDetailAsync(order.Id);
+            return (true, "Cập nhật trạng thái thành công", updatedOrder);
+        }
+
+        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> UpdateOrderNoteAsync(int orderId, UpdateNoteRequestDto payload)
+        {
+            var order = await _context.Orders.FirstOrDefaultAsync(o => o.Id == orderId);
+            if (order == null)
+                return (false, "Không tìm thấy đơn hàng", null);
+
+            order.AdminNote = payload.Note;
+            _context.Orders.Update(order);
+            await _context.SaveChangesAsync();
+
+            var (_, _, updatedOrder) = await GetAdminOrderDetailAsync(order.Id);
+            return (true, "Cập nhật ghi chú thành công", updatedOrder);
+        }
+
+        public async Task<(bool IsSuccess, string Message, string? Data)> GetOrderStatusByCodeAsync(string orderCode)
+        {
+            var order = await _context.Orders.FirstOrDefaultAsync(o => o.OrderCode == orderCode);
+            if (order == null)
+                return (false, "Không tìm thấy đơn hàng", null);
+
+            return (true, "Thành công", order.Status);
+        }
+
+        public async Task<(bool IsSuccess, string Message)> MarkOrderAsPaidAsync(string orderCode)
+        {
+            var order = await _context.Orders.FirstOrDefaultAsync(o => o.OrderCode == orderCode);
+            if (order == null) return (false, "Không tìm thấy đơn hàng");
+
+            if (order.Status == "PENDING_PAYMENT")
+            {
+                order.Status = "PAID";
+                _context.Orders.Update(order);
+                await _context.SaveChangesAsync();
+                return (true, "Cập nhật trạng thái thành PAID thành công");
+            }
+
+            return (false, $"Đơn hàng đang ở trạng thái {order.Status}");
+        }
+
+        private async Task AutoCancelPayOsOrderAsync(int orderId)
+        {
+            await Task.Delay(TimeSpan.FromMinutes(5));
+
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+                var order = await context.Orders
+                    .Include(o => o.Items)
+                        .ThenInclude(oi => oi.Inventory)
+                    .FirstOrDefaultAsync(o => o.Id == orderId);
+
+                if (order != null && order.Status == "PENDING_PAYMENT")
+                {
+                    foreach (var item in order.Items)
+                    {
+                        if (item.Inventory != null)
+                        {
+                            item.Inventory.Quantity += item.Quantity;
+                            context.Inventories.Update(item.Inventory);
+                        }
+                    }
+
+                    order.Status = "CANCELLED";
+                    context.Orders.Update(order);
+                    await context.SaveChangesAsync();
+
+                    _logger.LogInformation($"🚨 Đã tự động hủy đơn {orderId} do quá hạn thanh toán PayOS.");
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, $"Lỗi trong quá trình chạy ngầm tự động hủy đơn hàng {orderId}");
+            }
+        }
+    }
+}

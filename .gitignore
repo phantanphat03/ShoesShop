@@ -1,0 +1,17 @@
+# Environment
+.env
+.env.*
+
+# ASP.NET Core
+ShoesShop.Api/bin/
+ShoesShop.Api/obj/
+ShoesShop.Api/*.user
+ShoesShop.Api/.vs/
+
+# Frontend
+ShoesShop.Client/node_modules/
+ShoesShop.Client/dist/
+
+# OS
+.DS_Store
+Thumbs.db
