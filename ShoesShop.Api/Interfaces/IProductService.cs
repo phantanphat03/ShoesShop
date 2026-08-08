@@ -1,12 +1,14 @@
 using ShoesShop.Api.DTOs;
 using ShoesShop.Api.Models;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace ShoesShop.Api.Interfaces;
 
 public interface IProductService
 {
-    Task<(bool IsSuccess, string Message, List<string>? Data)> GetAvailableSizesAsync();
-    Task<(bool IsSuccess, string Message, PaginatedProductResponse? Data)> GetProductsAsync(
+    Task<ServiceResult<List<string>>> GetAvailableSizesAsync();
+    Task<ServiceResult<PaginatedProductResponse>> GetProductsAsync(
         int page = 1,
         int limit = 10,
         string? search = null,
@@ -15,10 +17,10 @@ public interface IProductService
         decimal? maxPrice = null,
         string? sortBy = null,
         List<string>? sizes = null);
-    Task<(bool IsSuccess, string Message, Product? Data)> GetProductAsync(int productId);
-    Task<(bool IsSuccess, string Message, Product? Data)> GetProductBySlugAsync(string slug);
-    Task<(bool IsSuccess, string Message, Product? Data)> CreateProductAsync(ProductCreateRequest request);
-    Task<(bool IsSuccess, string Message, Product? Data)> UpdateProductAsync(int productId, ProductUpdateRequest request);
-    Task<(bool IsSuccess, string Message)> DeleteProductAsync(int productId);
-    Task<(bool IsSuccess, string Message, Product? Data)> UpdateProductStatusAsync(int productId, string status);
+    Task<ServiceResult<ProductDetailResponse>> GetProductAsync(int productId);
+    Task<ServiceResult<ProductDetailResponse>> GetProductBySlugAsync(string slug);
+    Task<ServiceResult<ProductResponse>> CreateProductAsync(ProductCreateRequest request);
+    Task<ServiceResult<ProductResponse>> UpdateProductAsync(int productId, ProductUpdateRequest request);
+    Task<ServiceResult<object>> DeleteProductAsync(int productId);
+    Task<ServiceResult<ProductResponse>> UpdateProductStatusAsync(int productId, Dictionary<string, string> payload);
 }

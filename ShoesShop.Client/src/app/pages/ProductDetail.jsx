@@ -154,7 +154,7 @@ export function ProductDetail() {
       await addToCart(selectedSize.id, quantity);
       toast.success(`Đã thêm ${quantity} x ${product.name} (Size ${selectedSize.size}) vào giỏ hàng!`);
     } catch (error) {
-      const msg = error?.response?.data?.detail ?? "Không thể thêm vào giỏ hàng, vui lòng thử lại!";
+      const msg = error?.response?.data?.messageCode ?? "Không thể thêm vào giỏ hàng, vui lòng thử lại!";
       toast.error(msg);
     } finally {
       setIsAdding(false);
@@ -176,7 +176,7 @@ export function ProductDetail() {
       await addToCart(selectedSize.id, quantity);
       navigate("/cart");
     } catch (error) {
-      const msg = error?.response?.data?.detail ?? "Lỗi, vui lòng thử lại!";
+      const msg = error?.response?.data?.messageCode ?? "Lỗi, vui lòng thử lại!";
       toast.error(msg);
     } finally {
       setIsAdding(false);
@@ -514,7 +514,7 @@ export function ProductDetail() {
                                   setForm({ rating: 5, comment: "" });
                                   fetchRatings();
                                 } catch (e) {
-                                  toast.error(e?.response?.data?.detail ?? "Xóa thất bại!");
+                                  toast.error(e?.response?.data?.messageCode ?? "Xóa thất bại!");
                                 }
                               }}
                               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-600 text-xs font-semibold hover:bg-red-50 transition-colors"
@@ -579,7 +579,7 @@ export function ProductDetail() {
                               }
                               fetchRatings();
                             } catch (e) {
-                              toast.error(e?.response?.data?.detail ?? "Có lỗi xảy ra, vui lòng thử lại!");
+                              toast.error(e?.response?.data?.messageCode ?? "Có lỗi xảy ra, vui lòng thử lại!");
                             } finally {
                               setIsSubmitting(false);
                             }

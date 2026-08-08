@@ -15,7 +15,7 @@ public class InventoryService : IInventoryService
         _context = context;
     }
 
-    public async Task<(bool IsSuccess, string Message, IEnumerable<InventoryResponseDto>? Data)> GetInventoriesAsync(int productId)
+    public async Task<ServiceResult<IEnumerable<InventoryResponseDto>>> GetInventoriesAsync(int productId)
     {
         var inventories = await _context.Inventories
             .Where(i => i.ProductId == productId)
@@ -28,17 +28,17 @@ public class InventoryService : IInventoryService
             })
             .ToListAsync();
 
-        return (true, "Thành công", inventories);
+        return ServiceResult<IEnumerable<InventoryResponseDto>>.Success("GET_INVENTORIES_SUCCESS", inventories);
     }
 
-    public async Task<(bool IsSuccess, string Message, InventoryResponseDto? Data)> CreateInventoryAsync(int productId, InventoryCreateDto request)
+    public async Task<ServiceResult<InventoryResponseDto>> CreateInventoryAsync(int productId, InventoryCreateDto request)
     {
         var exists = await _context.Inventories
             .AnyAsync(i => i.ProductId == productId && i.Size == request.Size);
 
         if (exists)
         {
-            return (false, $"Size {request.Size} đã tồn tại cho sản phẩm này", null);
+            return ServiceResult<InventoryResponseDto>.Failure("SIZE_EXISTS", ErrorType.Conflict);
         }
 
         var inventory = new Inventory
@@ -59,15 +59,15 @@ public class InventoryService : IInventoryService
             Quantity = inventory.Quantity
         };
 
-        return (true, "Tạo thành công", response);
+        return ServiceResult<InventoryResponseDto>.Success("CREATE_INVENTORY_SUCCESS", response);
     }
 
-    public async Task<(bool IsSuccess, string Message, InventoryResponseDto? Data)> UpdateInventoryAsync(int id, InventoryCreateDto request)
+    public async Task<ServiceResult<InventoryResponseDto>> UpdateInventoryAsync(int id, InventoryCreateDto request)
     {
         var inventory = await _context.Inventories.FindAsync(id);
         if (inventory == null)
         {
-            return (false, "Không tìm thấy inventory này", null);
+            return ServiceResult<InventoryResponseDto>.Failure("INVENTORY_NOT_FOUND", ErrorType.NotFound);
         }
 
         if (inventory.Size != request.Size)
@@ -77,7 +77,7 @@ public class InventoryService : IInventoryService
             
             if (exists)
             {
-                return (false, $"Size {request.Size} đã tồn tại cho sản phẩm này", null);
+                return ServiceResult<InventoryResponseDto>.Failure("SIZE_EXISTS", ErrorType.Conflict);
             }
         }
 
@@ -95,20 +95,70 @@ public class InventoryService : IInventoryService
             Quantity = inventory.Quantity
         };
 
-        return (true, "Cập nhật thành công", response);
+        return ServiceResult<InventoryResponseDto>.Success("UPDATE_INVENTORY_SUCCESS", response);
     }
 
-    public async Task<(bool IsSuccess, string Message)> DeleteInventoryAsync(int id)
+    public async Task<ServiceResult<object>> DeleteInventoryAsync(int id)
     {
         var inventory = await _context.Inventories.FindAsync(id);
         if (inventory == null)
         {
-            return (false, "Không tìm thấy inventory này");
+            return ServiceResult<object>.Failure("INVENTORY_NOT_FOUND", ErrorType.NotFound);
         }
 
         _context.Inventories.Remove(inventory);
         await _context.SaveChangesAsync();
 
-        return (true, "Xóa thành công");
+        return ServiceResult<object>.Success("DELETE_INVENTORY_SUCCESS");
+    }
+
+    public async Task<ServiceResult<object>> GetInventoryReportAsync(string? filter, string? search)
+    {
+        var productsQuery = _context.Products
+            .Include(p => p.Inventories)
+            .Include(p => p.Brand)
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(search))
+            productsQuery = productsQuery.Where(p => p.Name.Contains(search));
+
+        var products = await productsQuery.ToListAsync();
+
+        var report = products.Select(p =>
+        {
+            var totalStock = p.Inventories.Sum(i => i.Quantity);
+            var status = totalStock == 0 ? "out_of_stock"
+                : p.Inventories.Any(i => i.Quantity < 5) || totalStock < 10 ? "low_stock"
+                : "in_stock";
+
+            return new
+            {
+                p.Id,
+                p.Name,
+                Brand = p.Brand?.Name ?? "",
+                ImageURL = p.ImageURL,
+                TotalStock = totalStock,
+                Status = status,
+                Sizes = p.Inventories
+                    .OrderBy(i => i.Size)
+                    .Select(i => new { i.Size, i.Quantity })
+                    .ToList(),
+            };
+        }).ToList();
+
+        if (filter == "out_of_stock")
+            report = report.Where(p => p.Status == "out_of_stock").ToList();
+        else if (filter == "low_stock")
+            report = report.Where(p => p.Status == "low_stock").ToList();
+
+        var resultData = new
+        {
+            Total = report.Count,
+            OutOfStockCount = report.Count(p => p.Status == "out_of_stock"),
+            LowStockCount = report.Count(p => p.Status == "low_stock"),
+            Products = report,
+        };
+
+        return ServiceResult<object>.Success("GET_INVENTORY_REPORT_SUCCESS", resultData);
     }
 }

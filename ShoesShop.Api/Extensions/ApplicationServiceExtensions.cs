@@ -21,6 +21,7 @@ public static class ApplicationServiceExtensions
         services.AddScoped<ISettingService, SettingService>();
         services.AddScoped<IStatsService, StatsService>();
         services.AddScoped<IRecommendationService, RecommendationService>();
+        services.AddScoped<IUserService, UserService>();
 
         return services;
     }

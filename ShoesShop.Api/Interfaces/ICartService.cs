@@ -4,9 +4,9 @@ namespace ShoesShop.Api.Interfaces;
 
 public interface ICartService
 {
-    Task<(bool IsSuccess, string Message, CartResponseDto? Data)> GetMyCartAsync(int userId);
-    Task<(bool IsSuccess, string Message, CartItemDto? Data)> AddItemAsync(int userId, int inventoryId, int quantity);
-    Task<(bool IsSuccess, string Message, CartItemDto? Data)> UpdateItemAsync(int userId, int itemId, int quantity);
-    Task<(bool IsSuccess, string Message)> DeleteItemAsync(int userId, int itemId);
-    Task<(bool IsSuccess, string Message)> ClearCartAsync(int userId);
+    Task<ServiceResult<CartResponseDto>> GetMyCartAsync(int userId);
+    Task<ServiceResult<CartItemDto>> AddItemAsync(int userId, int inventoryId, int quantity);
+    Task<ServiceResult<CartItemDto>> UpdateItemAsync(int userId, int itemId, int quantity);
+    Task<ServiceResult<object>> DeleteItemAsync(int userId, int itemId);
+    Task<ServiceResult<object>> ClearCartAsync(int userId);
 }

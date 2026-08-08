@@ -4,14 +4,15 @@ namespace ShoesShop.Api.Interfaces;
 
 public interface IAuthService
 {
-    Task<(bool IsSuccess, string Message)> RegisterAsync(RegisterRequestDto request);
-    Task<(bool IsSuccess, string Message, AuthResponseDto? Data)> LoginAsync(LoginRequestDto request);
-    Task<(bool IsSuccess, string Message, UserProfileDto? Data)> GetMeAsync(int userId);
-    Task<(bool IsSuccess, string Message, UserProfileDto? Data)> UpdateMeAsync(int userId, UpdateMeRequestDto request);
-    Task<(bool IsSuccess, string Message)> ChangePasswordAsync(int userId, ChangePasswordRequestDto request);
-    Task<(bool IsSuccess, string Message)> ForgotPasswordAsync(string email);
-    Task<(bool IsSuccess, string Message)> ResetPasswordAsync(ResetPasswordRequestDto request);
-    Task<(bool IsSuccess, string Message, VerifyEmailResultDto? Data)> VerifyEmailAsync(string token);
-    Task<(bool IsSuccess, string Message)> ResendVerificationAsync(string email);
-    Task<(bool IsSuccess, string Message, AuthResponseDto? Data)> GoogleLoginAsync(GoogleUserPayload payload);
+    Task<ServiceResult<object>> RegisterAsync(RegisterRequestDto request);
+    Task<ServiceResult<AuthResponseDto>> LoginAsync(LoginRequestDto request);
+    Task<ServiceResult<UserProfileDto>> GetMeAsync(int userId);
+    Task<ServiceResult<UserProfileDto>> UpdateMeAsync(int userId, UpdateMeRequestDto request);
+    Task<ServiceResult<object>> ChangePasswordAsync(int userId, ChangePasswordRequestDto request);
+    Task<ServiceResult<object>> ForgotPasswordAsync(string email);
+    Task<ServiceResult<object>> ResetPasswordAsync(ResetPasswordRequestDto request);
+    Task<ServiceResult<VerifyEmailResultDto>> VerifyEmailAsync(string token);
+    Task<ServiceResult<object>> ResendVerificationAsync(string email);
+    Task<ServiceResult<AuthResponseDto>> GoogleLoginAsync(GoogleUserPayload payload);
+    Task<ServiceResult<AuthResponseDto>> HandleGoogleCallbackAsync(string code, string redirectUri);
 }

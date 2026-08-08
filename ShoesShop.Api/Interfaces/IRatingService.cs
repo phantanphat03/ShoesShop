@@ -1,15 +1,17 @@
 using ShoesShop.Api.DTOs;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace ShoesShop.Api.Interfaces;
 
 public interface IRatingService
 {
-    Task<(bool IsSuccess, string Message, IEnumerable<RatingResponseDto>? Data)> GetByProductAsync(int productId);
-    Task<(bool IsSuccess, string Message, RatingResponseDto? Data)> GetByUserProductAsync(int productId, int userId);
-    Task<(bool IsSuccess, string Message, RatingResponseDto? Data)> CreateRatingAsync(int productId, RatingCreateDto dto, int userId);
-    Task<(bool IsSuccess, string Message, RatingResponseDto? Data)> UpdateRatingAsync(int ratingId, RatingUpdateDto dto, int userId);
-    Task<(bool IsSuccess, string Message)> DeleteRatingAsync(int ratingId, int userId);
+    Task<ServiceResult<IEnumerable<RatingResponseDto>>> GetByProductAsync(int productId);
+    Task<ServiceResult<RatingResponseDto>> GetByUserProductAsync(int productId, int userId);
+    Task<ServiceResult<RatingResponseDto>> CreateRatingAsync(int productId, RatingCreateDto dto, int userId);
+    Task<ServiceResult<RatingResponseDto>> UpdateRatingAsync(int ratingId, RatingUpdateDto dto, int userId);
+    Task<ServiceResult<object>> DeleteRatingAsync(int ratingId, int userId);
 
-    Task<(bool IsSuccess, string Message, PaginatedRatingResponse? Data)> GetAllRatingsAsync(int page, int limit, int? minRating);
-    Task<(bool IsSuccess, string Message)> DeleteRatingAdminAsync(int ratingId);
+    Task<ServiceResult<PaginatedRatingResponse>> GetAllRatingsAsync(int page, int limit, int? minRating);
+    Task<ServiceResult<object>> DeleteRatingAdminAsync(int ratingId);
 }

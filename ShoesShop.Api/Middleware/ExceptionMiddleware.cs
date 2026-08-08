@@ -16,7 +16,7 @@ public class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddlewa
             await ctx.Response.WriteAsJsonAsync(new
             {
                 isSuccess = false,
-                message = "Đã xảy ra lỗi hệ thống, vui lòng thử lại sau.",
+                messageCode = "INTERNAL_SERVER_ERROR",
                 data = (object?)null
             });
         }

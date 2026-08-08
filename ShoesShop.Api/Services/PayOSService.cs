@@ -1,6 +1,7 @@
 using PayOS;
 using PayOS.Models.V2.PaymentRequests;
 using PayOS.Models.Webhooks;
+using ShoesShop.Api.DTOs;
 using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Services;
@@ -24,7 +25,7 @@ public class PayOSService : IPayOSService
         _payOS = new PayOSClient(clientId, apiKey, checksumKey);
     }
 
-    public async Task<CreatePaymentLinkResponse> CreatePaymentLink(int orderId, decimal amount, string orderCode)
+    public async Task<ServiceResult<CreatePaymentLinkResponse>> CreatePaymentLink(int orderId, decimal amount, string orderCode)
     {
         var expiredTime = (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300);
         var description = string.IsNullOrEmpty(orderCode) ? $"Don hang {orderId}" : orderCode;
@@ -43,16 +44,40 @@ public class PayOSService : IPayOSService
             ExpiredAt = expiredTime
         };
 
-        return await _payOS.PaymentRequests.CreateAsync(paymentData);
+        try
+        {
+            var result = await _payOS.PaymentRequests.CreateAsync(paymentData);
+            return ServiceResult<CreatePaymentLinkResponse>.Success("PAYMENT_LINK_CREATED", result);
+        }
+        catch (Exception ex)
+        {
+            return ServiceResult<CreatePaymentLinkResponse>.Failure(ex.Message, ErrorType.InternalServerError);
+        }
     }
 
-    public async Task<WebhookData> VerifyPaymentWebhookData(Webhook webhookBody)
+    public async Task<ServiceResult<WebhookData>> VerifyPaymentWebhookData(Webhook webhookBody)
     {
-        return await _payOS.Webhooks.VerifyAsync(webhookBody);
+        try
+        {
+            var result = await _payOS.Webhooks.VerifyAsync(webhookBody);
+            return ServiceResult<WebhookData>.Success("WEBHOOK_VERIFIED", result);
+        }
+        catch (Exception ex)
+        {
+            return ServiceResult<WebhookData>.Failure(ex.Message, ErrorType.InternalServerError);
+        }
     }
 
-    public async Task<PaymentLink> GetPaymentLinkInformation(long orderCode)
+    public async Task<ServiceResult<PaymentLink>> GetPaymentLinkInformation(long orderCode)
     {
-        return await _payOS.PaymentRequests.GetAsync(orderCode);
+        try
+        {
+            var result = await _payOS.PaymentRequests.GetAsync(orderCode);
+            return ServiceResult<PaymentLink>.Success("PAYMENT_LINK_FETCHED", result);
+        }
+        catch (Exception ex)
+        {
+            return ServiceResult<PaymentLink>.Failure(ex.Message, ErrorType.InternalServerError);
+        }
     }
 }

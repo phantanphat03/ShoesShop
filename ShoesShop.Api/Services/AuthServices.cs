@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Google.Apis.Auth;
 using Microsoft.EntityFrameworkCore;
 using ShoesShop.Api.Data;
 using ShoesShop.Api.DTOs;
@@ -12,30 +14,34 @@ public class AuthService : IAuthService
     private readonly AppDbContext _context;
     private readonly ITokenService _tokenService;
     private readonly IEmailService _emailService;
+    private readonly IConfiguration _config;
+    private readonly IHttpClientFactory _httpClientFactory;
 
-    public AuthService(AppDbContext context, ITokenService tokenService, IEmailService emailService)
+    public AuthService(AppDbContext context, ITokenService tokenService, IEmailService emailService, IConfiguration config, IHttpClientFactory httpClientFactory)
     {
         _context = context;
         _tokenService = tokenService;
         _emailService = emailService;
+        _config = config;
+        _httpClientFactory = httpClientFactory;
     }
 
-    public async Task<(bool IsSuccess, string Message)> RegisterAsync(RegisterRequestDto request)
+    public async Task<ServiceResult<object>> RegisterAsync(RegisterRequestDto request)
     {
         var existingUser = await _context.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
         if (existingUser != null)
         {
             if (existingUser.IsVerified)
-                return (false, "Email này đã được đăng ký và xác thực. Vui lòng đăng nhập!");
+                return ServiceResult<object>.Failure("EMAIL_EXISTS_VERIFIED", ErrorType.Conflict);
 
             var resendToken = _tokenService.GenerateEmailVerificationToken(existingUser.Id);
             await _emailService.SendVerificationEmailAsync(existingUser.Email, resendToken);
-            return (true, "Email này đã đăng ký nhưng chưa xác thực. Chúng tôi đã gửi lại email xác nhận, vui lòng kiểm tra hộp thư.");
+            return ServiceResult<object>.Success("EMAIL_EXISTS_UNVERIFIED");
         }
 
         var userRole = await _context.Roles.FirstOrDefaultAsync(r => r.Name == "User");
         if (userRole == null)
-            return (false, "Lỗi hệ thống: Chưa khởi tạo quyền User trong Database!");
+            return ServiceResult<object>.Failure("ROLE_NOT_FOUND", ErrorType.NotFound);
 
         var newUser = new User
         {
@@ -56,24 +62,24 @@ public class AuthService : IAuthService
         var verifyToken = _tokenService.GenerateEmailVerificationToken(newUser.Id);
         await _emailService.SendVerificationEmailAsync(newUser.Email, verifyToken);
 
-        return (true, "Đăng ký thành công! Vui lòng kiểm tra email để xác thực tài khoản.");
+        return ServiceResult<object>.Success("REGISTER_SUCCESS");
     }
 
-    public async Task<(bool IsSuccess, string Message, AuthResponseDto? Data)> LoginAsync(LoginRequestDto request)
+    public async Task<ServiceResult<AuthResponseDto>> LoginAsync(LoginRequestDto request)
     {
         var user = await _context.Users
             .Include(u => u.Role)
             .FirstOrDefaultAsync(u => u.Email == request.Email);
 
         if (user == null || string.IsNullOrEmpty(user.Password) || !BCrypt.Net.BCrypt.Verify(request.Password, user.Password))
-            return (false, "Email hoặc mật khẩu không chính xác!", null);
+            return ServiceResult<AuthResponseDto>.Failure("INVALID_CREDENTIALS", ErrorType.Unauthorized);
 
         var accessToken = _tokenService.GenerateAccessToken(user);
         var refreshToken = _tokenService.GenerateRefreshToken();
 
         await _tokenService.SaveSessionAsync(user.Id, refreshToken, request.DeviceName, request.IpAddress);
 
-        return (true, "Đăng nhập thành công!", new AuthResponseDto
+        return ServiceResult<AuthResponseDto>.Success("LOGIN_SUCCESS", new AuthResponseDto
         {
             AccessToken = accessToken,
             RefreshToken = refreshToken,
@@ -81,26 +87,26 @@ public class AuthService : IAuthService
         });
     }
 
-    public async Task<(bool IsSuccess, string Message, UserProfileDto? Data)> GetMeAsync(int userId)
+    public async Task<ServiceResult<UserProfileDto>> GetMeAsync(int userId)
     {
         var user = await _context.Users
             .Include(u => u.Role)
             .FirstOrDefaultAsync(u => u.Id == userId);
 
         if (user == null)
-            return (false, "Không tìm thấy người dùng!", null);
+            return ServiceResult<UserProfileDto>.Failure("USER_NOT_FOUND", ErrorType.NotFound);
 
-        return (true, "Thành công", MapToProfileDto(user));
+        return ServiceResult<UserProfileDto>.Success("GET_ME_SUCCESS", MapToProfileDto(user));
     }
 
-    public async Task<(bool IsSuccess, string Message, UserProfileDto? Data)> UpdateMeAsync(int userId, UpdateMeRequestDto request)
+    public async Task<ServiceResult<UserProfileDto>> UpdateMeAsync(int userId, UpdateMeRequestDto request)
     {
         var user = await _context.Users
             .Include(u => u.Role)
             .FirstOrDefaultAsync(u => u.Id == userId);
 
         if (user == null)
-            return (false, "Không tìm thấy người dùng!", null);
+            return ServiceResult<UserProfileDto>.Failure("USER_NOT_FOUND", ErrorType.NotFound);
 
         if (!string.IsNullOrWhiteSpace(request.Name))
             user.Name = request.Name;
@@ -114,70 +120,70 @@ public class AuthService : IAuthService
         user.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        return (true, "Cập nhật thông tin thành công!", MapToProfileDto(user));
+        return ServiceResult<UserProfileDto>.Success("UPDATE_ME_SUCCESS", MapToProfileDto(user));
     }
 
-    public async Task<(bool IsSuccess, string Message)> ChangePasswordAsync(int userId, ChangePasswordRequestDto request)
+    public async Task<ServiceResult<object>> ChangePasswordAsync(int userId, ChangePasswordRequestDto request)
     {
         var user = await _context.Users.FindAsync(userId);
         if (user == null)
-            return (false, "Không tìm thấy người dùng!");
+            return ServiceResult<object>.Failure("USER_NOT_FOUND", ErrorType.NotFound);
 
         if (string.IsNullOrEmpty(user.Password) || !BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.Password))
-            return (false, "Mật khẩu hiện tại không chính xác!");
+            return ServiceResult<object>.Failure("INCORRECT_PASSWORD", ErrorType.Unauthorized);
 
         user.Password = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
         user.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        return (true, "Đổi mật khẩu thành công!");
+        return ServiceResult<object>.Success("CHANGE_PASSWORD_SUCCESS");
     }
 
-    public async Task<(bool IsSuccess, string Message)> ForgotPasswordAsync(string email)
+    public async Task<ServiceResult<object>> ForgotPasswordAsync(string email)
     {
         var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == email);
 
         if (user == null)
-            return (true, "Nếu email tồn tại, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu.");
+            return ServiceResult<object>.Success("FORGOT_PASSWORD_SUCCESS");
 
         var resetToken = _tokenService.GeneratePasswordResetToken(user);
         await _emailService.SendResetPasswordEmailAsync(email, resetToken);
 
-        return (true, "Nếu email tồn tại, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu.");
+        return ServiceResult<object>.Success("FORGOT_PASSWORD_SUCCESS");
     }
 
-    public async Task<(bool IsSuccess, string Message)> ResetPasswordAsync(ResetPasswordRequestDto request)
+    public async Task<ServiceResult<object>> ResetPasswordAsync(ResetPasswordRequestDto request)
     {
         var (userId, pwdHash) = _tokenService.ValidatePasswordResetToken(request.Token);
         if (userId == null)
-            return (false, "Token không hợp lệ hoặc đã hết hạn!");
+            return ServiceResult<object>.Failure("INVALID_TOKEN", ErrorType.Unauthorized);
 
         var user = await _context.Users.FindAsync(userId.Value);
         if (user == null)
-            return (false, "Không tìm thấy người dùng!");
+            return ServiceResult<object>.Failure("USER_NOT_FOUND", ErrorType.NotFound);
 
         var currentPwdFingerprint = user.Password.GetPasswordFingerprint();
         if (currentPwdFingerprint != pwdHash)
-            return (false, "Token này đã được sử dụng trước đó hoặc không hợp lệ!");
+            return ServiceResult<object>.Failure("TOKEN_EXPIRED", ErrorType.Unauthorized);
 
         user.Password = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
         user.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        return (true, "Đặt lại mật khẩu thành công! Vui lòng đăng nhập lại.");
+        return ServiceResult<object>.Success("RESET_PASSWORD_SUCCESS");
     }
 
-    public async Task<(bool IsSuccess, string Message, VerifyEmailResultDto? Data)> VerifyEmailAsync(string token)
+    public async Task<ServiceResult<VerifyEmailResultDto>> VerifyEmailAsync(string token)
     {
         var userId = _tokenService.ValidateEmailVerificationToken(token);
         if (userId == null)
-            return (false, "Link xác thực không hợp lệ hoặc đã hết hạn!", null);
+            return ServiceResult<VerifyEmailResultDto>.Failure("INVALID_TOKEN", ErrorType.Unauthorized);
 
         var user = await _context.Users
             .Include(u => u.Role)
             .FirstOrDefaultAsync(u => u.Id == userId.Value);
         if (user == null)
-            return (false, "Không tìm thấy người dùng!", null);
+            return ServiceResult<VerifyEmailResultDto>.Failure("USER_NOT_FOUND", ErrorType.NotFound);
 
         if (!user.IsVerified)
         {
@@ -190,30 +196,30 @@ public class AuthService : IAuthService
         var refreshToken = _tokenService.GenerateRefreshToken();
         await _tokenService.SaveSessionAsync(user.Id, refreshToken, null, null);
 
-        return (true, "Xác thực tài khoản thành công! Bạn đã đăng nhập tự động.", new VerifyEmailResultDto
+        return ServiceResult<VerifyEmailResultDto>.Success("VERIFY_EMAIL_SUCCESS", new VerifyEmailResultDto
         {
             AccessToken = accessToken,
             RefreshToken = refreshToken
         });
     }
 
-    public async Task<(bool IsSuccess, string Message)> ResendVerificationAsync(string email)
+    public async Task<ServiceResult<object>> ResendVerificationAsync(string email)
     {
         var user = await _context.Users.FirstOrDefaultAsync(u => u.Email == email);
 
         if (user == null)
-            return (true, "Nếu email tồn tại, bạn sẽ nhận được email xác thực.");
+            return ServiceResult<object>.Success("RESEND_VERIFICATION_SUCCESS");
 
         if (user.IsVerified)
-            return (false, "Tài khoản đã được xác thực.");
+            return ServiceResult<object>.Failure("ALREADY_VERIFIED", ErrorType.Conflict);
 
         var verifyToken = _tokenService.GenerateEmailVerificationToken(user.Id);
         await _emailService.SendVerificationEmailAsync(user.Email, verifyToken);
 
-        return (true, "Email xác thực đã được gửi lại. Vui lòng kiểm tra hộp thư.");
+        return ServiceResult<object>.Success("RESEND_VERIFICATION_SUCCESS");
     }
 
-    public async Task<(bool IsSuccess, string Message, AuthResponseDto? Data)> GoogleLoginAsync(GoogleUserPayload payload)
+    public async Task<ServiceResult<AuthResponseDto>> GoogleLoginAsync(GoogleUserPayload payload)
     {
         var socialAccount = await _context.SocialAccounts
             .Include(sa => sa.User!.Role)
@@ -235,7 +241,7 @@ public class AuthService : IAuthService
             {
                 var userRole = await _context.Roles.FirstOrDefaultAsync(r => r.Name == "User");
                 if (userRole == null)
-                    return (false, "Lỗi hệ thống: Chưa khởi tạo quyền User!", null);
+                    return ServiceResult<AuthResponseDto>.Failure("ROLE_NOT_FOUND", ErrorType.NotFound);
 
                 user = new User
                 {
@@ -269,11 +275,55 @@ public class AuthService : IAuthService
         var refreshToken = _tokenService.GenerateRefreshToken();
         await _tokenService.SaveSessionAsync(user.Id, refreshToken, "Google OAuth", null);
 
-        return (true, "Đăng nhập Google thành công!", new AuthResponseDto
+        return ServiceResult<AuthResponseDto>.Success("GOOGLE_LOGIN_SUCCESS", new AuthResponseDto
         {
             AccessToken = accessToken,
             RefreshToken = refreshToken,
             Message = "Đăng nhập Google thành công!"
+        });
+    }
+
+    public async Task<ServiceResult<AuthResponseDto>> HandleGoogleCallbackAsync(string code, string redirectUri)
+    {
+        var clientId = _config["GoogleOAuth:ClientId"];
+        var clientSecret = _config["GoogleOAuth:ClientSecret"];
+
+        if (string.IsNullOrEmpty(clientId) || string.IsNullOrEmpty(clientSecret))
+            return ServiceResult<AuthResponseDto>.Failure("Google OAuth config missing", ErrorType.InternalServerError);
+
+        var http = _httpClientFactory.CreateClient();
+        var tokenResponse = await http.PostAsync("https://oauth2.googleapis.com/token",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["code"] = code,
+                ["client_id"] = clientId,
+                ["client_secret"] = clientSecret,
+                ["redirect_uri"] = redirectUri,
+                ["grant_type"] = "authorization_code"
+            }));
+
+        if (!tokenResponse.IsSuccessStatusCode)
+            return ServiceResult<AuthResponseDto>.Failure("GOOGLE_TOKEN_FAILED", ErrorType.Unauthorized);
+
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var idToken = tokenJson.RootElement.GetProperty("id_token").GetString();
+
+        GoogleJsonWebSignature.Payload googlePayload;
+        try
+        {
+            googlePayload = await GoogleJsonWebSignature.ValidateAsync(idToken!,
+                new GoogleJsonWebSignature.ValidationSettings { Audience = new[] { clientId } });
+        }
+        catch
+        {
+            return ServiceResult<AuthResponseDto>.Failure("GOOGLE_INVALID_TOKEN", ErrorType.Unauthorized);
+        }
+
+        return await GoogleLoginAsync(new GoogleUserPayload
+        {
+            Sub = googlePayload.Subject,
+            Email = googlePayload.Email,
+            Name = googlePayload.Name ?? googlePayload.Email,
         });
     }
 

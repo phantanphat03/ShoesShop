@@ -5,10 +5,9 @@ using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Controllers.v1.Admin;
 
-[ApiController]
 [Route("api/v1/admin/[controller]")]
 [Authorize(Roles = "Admin")]
-public class StatsController : ControllerBase
+public class StatsController : BaseApiController
 {
     private readonly IStatsService _statsService;
 
@@ -18,19 +17,16 @@ public class StatsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<StatsResponseDto>> GetStats()
+    public async Task<IActionResult> GetStats()
     {
         var result = await _statsService.GetOverallStatsAsync();
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpGet("charts")]
-    public async Task<ActionResult<ChartDataResponseDto>> GetCharts([FromQuery] int days = 30)
+    public async Task<IActionResult> GetCharts([FromQuery] int days = 30)
     {
-        if (days < 7) days = 7;
-        if (days > 90) days = 90;
-
         var result = await _statsService.GetChartDataAsync(days);
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 }

@@ -4,9 +4,8 @@ using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Controllers.v1;
 
-[ApiController]
 [Route("api/v1/[controller]")]
-public class SettingsController : ControllerBase
+public class SettingsController : BaseApiController
 {
     private readonly ISettingService _settingService;
 
@@ -16,9 +15,9 @@ public class SettingsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<SettingsDto>> GetSettings()
+    public async Task<IActionResult> GetSettings()
     {
         var result = await _settingService.GetSettingsAsync();
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 }

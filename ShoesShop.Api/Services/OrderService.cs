@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Http;
 using ShoesShop.Api.Data;
 using ShoesShop.Api.DTOs;
 using ShoesShop.Api.Extensions;
@@ -30,10 +31,10 @@ namespace ShoesShop.Api.Services
             _logger = logger;
         }
 
-        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> CreateOrderAsync(int userId, OrderCreateRequestDto payload)
+        public async Task<ServiceResult<OrderResponseDto>> CreateOrderAsync(int userId, OrderCreateRequestDto payload)
         {
             var cart = await _context.Carts.FirstOrDefaultAsync(c => c.UserId == userId);
-            if (cart == null) return (false, "Không tìm thấy giỏ hàng", null);
+            if (cart == null) return ServiceResult<OrderResponseDto>.Failure("CART_NOT_FOUND", ErrorType.NotFound);
 
             var cartItems = await _context.CartItems
                 .Include(ci => ci.Inventory)
@@ -46,7 +47,7 @@ namespace ShoesShop.Api.Services
 
             if (invalidIds.Any())
             {
-                return (false, $"CartItem không hợp lệ: {string.Join(", ", invalidIds)}", null);
+                return ServiceResult<OrderResponseDto>.Failure("INVALID_CART_ITEMS", ErrorType.Validation);
             }
 
             decimal totalPrice = 0;
@@ -55,7 +56,7 @@ namespace ShoesShop.Api.Services
                 var inv = item.Inventory;
                 if (inv.Quantity < item.Quantity)
                 {
-                    return (false, $"Sản phẩm '{inv.Product.Name}' size {inv.Size} không đủ tồn kho.", null);
+                    return ServiceResult<OrderResponseDto>.Failure("INSUFFICIENT_STOCK", ErrorType.Conflict);
                 }
                 totalPrice += item.Quantity * inv.Product.Price;
             }
@@ -109,7 +110,11 @@ namespace ShoesShop.Api.Services
 
                 if (payload.PaymentMethod == "PAYOS")
                 {
-                    var paymentDict = await _payosService.CreatePaymentLink(order.Id, totalPrice, order.OrderCode);
+                    var paymentResult = await _payosService.CreatePaymentLink(order.Id, totalPrice, order.OrderCode);
+                    if (!paymentResult.IsSuccess || paymentResult.Data == null)
+                        throw new Exception(paymentResult.MessageCode ?? "Lỗi khi tạo payment link");
+                    
+                    var paymentDict = paymentResult.Data;
                     
                     responseDto.PaymentUrl = paymentDict.CheckoutUrl;
                     responseDto.QrCode = paymentDict.QrCode;
@@ -119,12 +124,16 @@ namespace ShoesShop.Api.Services
                 }
                 else if (payload.PaymentMethod == "VNPAY")
                 {
-                    var vnpayUrl = _vnpayService.CreatePaymentUrl(order.OrderCode, totalPrice, "127.0.0.1");
+                    var vnpayResult = _vnpayService.CreatePaymentUrl(order.OrderCode, totalPrice, "127.0.0.1");
+                    if (!vnpayResult.IsSuccess || vnpayResult.Data == null)
+                        throw new Exception(vnpayResult.MessageCode ?? "Lỗi khi tạo payment link vnpay");
+
+                    var vnpayUrl = vnpayResult.Data;
                     responseDto.VnPayUrl = vnpayUrl;
                 }
 
                 await transaction.CommitAsync();
-                return (true, "Tạo đơn hàng thành công", responseDto);
+                return ServiceResult<OrderResponseDto>.Success("CREATE_ORDER_SUCCESS", responseDto);
             }
             catch (Exception ex)
             {
@@ -134,7 +143,7 @@ namespace ShoesShop.Api.Services
             }
         }
 
-        public async Task<(bool IsSuccess, string Message, IEnumerable<OrderResponseDto>? Data)> GetMyOrdersAsync(int userId)
+        public async Task<ServiceResult<IEnumerable<OrderResponseDto>>> GetMyOrdersAsync(int userId)
         {
             var orders = await _context.Orders
                 .Include(o => o.Items)
@@ -163,10 +172,10 @@ namespace ShoesShop.Api.Services
                 })
                 .ToListAsync();
 
-            return (true, "Thành công", orders);
+            return ServiceResult<IEnumerable<OrderResponseDto>>.Success("GET_MY_ORDERS_SUCCESS", orders);
         }
 
-        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> GetOrderDetailAsync(int userId, string orderIdOrCode)
+        public async Task<ServiceResult<OrderResponseDto>> GetOrderDetailAsync(int userId, string orderIdOrCode)
         {
             var order = await _context.Orders
                 .Include(o => o.Items)
@@ -176,7 +185,7 @@ namespace ShoesShop.Api.Services
 
             if (order == null)
             {
-                return (false, "Không tìm thấy đơn hàng", null);
+                return ServiceResult<OrderResponseDto>.Failure("ORDER_NOT_FOUND", ErrorType.NotFound);
             }
 
             var responseDto = new OrderResponseDto
@@ -203,10 +212,10 @@ namespace ShoesShop.Api.Services
                 }).ToList()
             };
 
-            return (true, "Thành công", responseDto);
+            return ServiceResult<OrderResponseDto>.Success("GET_ORDER_DETAIL_SUCCESS", responseDto);
         }
 
-        public async Task<(bool IsSuccess, string Message)> CancelOrderAsync(int userId, int orderId)
+        public async Task<ServiceResult<object>> CancelOrderAsync(int userId, int orderId)
         {
             var order = await _context.Orders
                 .Include(o => o.Items)
@@ -215,12 +224,12 @@ namespace ShoesShop.Api.Services
 
             if (order == null)
             {
-                return (false, "Không tìm thấy đơn hàng");
+                return ServiceResult<object>.Failure("ORDER_NOT_FOUND", ErrorType.NotFound);
             }
 
             if (order.Status != "PENDING" && order.Status != "PENDING_PAYMENT")
             {
-                return (false, $"Không thể hủy đơn hàng ở trạng thái '{order.Status}'");
+                return ServiceResult<object>.Failure("CANNOT_CANCEL_ORDER", ErrorType.Conflict);
             }
 
                 foreach (var item in order.Items)
@@ -236,10 +245,10 @@ namespace ShoesShop.Api.Services
             _context.Orders.Update(order);
             await _context.SaveChangesAsync();
 
-            return (true, "Hủy đơn hàng thành công");
+            return ServiceResult<object>.Success("CANCEL_ORDER_SUCCESS");
         }
 
-        public async Task<(bool IsSuccess, string Message, PaginatedOrderResponseDto? Data)> GetAllOrdersAsync(int page, int limit, string? status, string? search, string? dateFrom, string? dateTo)
+        public async Task<ServiceResult<PaginatedOrderResponseDto>> GetAllOrdersAsync(int page, int limit, string? status, string? search, string? dateFrom, string? dateTo)
         {
             var query = _context.Orders.AsQueryable();
 
@@ -278,7 +287,7 @@ namespace ShoesShop.Api.Services
                 })
                 .ToListAsync();
 
-            return (true, "Thành công", new PaginatedOrderResponseDto
+            return ServiceResult<PaginatedOrderResponseDto>.Success("GET_ALL_ORDERS_SUCCESS", new PaginatedOrderResponseDto
             {
                 Total = total,
                 Page = page,
@@ -287,7 +296,7 @@ namespace ShoesShop.Api.Services
             });
         }
 
-        public async Task<(bool IsSuccess, string Message, byte[]? Data)> ExportOrdersCsvAsync(string? status, string? search, string? dateFrom, string? dateTo)
+        public async Task<ServiceResult<byte[]>> ExportOrdersCsvAsync(string? status, string? search, string? dateFrom, string? dateTo)
         {
             var query = _context.Orders.AsQueryable();
 
@@ -324,7 +333,7 @@ namespace ShoesShop.Api.Services
             }
 
             var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
-            return (true, "Xuất CSV thành công", bytes);
+            return ServiceResult<byte[]>.Success("EXPORT_CSV_SUCCESS", bytes);
         }
 
         private static readonly Dictionary<string, List<string>> AllowedTransitions = new()
@@ -335,7 +344,7 @@ namespace ShoesShop.Api.Services
             { "PROCESSING", new List<string> { "COMPLETED", "CANCELLED" } }
         };
 
-        public async Task<(bool IsSuccess, string Message, BulkUpdateResultDto? Data)> BulkUpdateStatusAsync(BulkUpdateStatusRequestDto payload)
+        public async Task<ServiceResult<BulkUpdateResultDto>> BulkUpdateStatusAsync(BulkUpdateStatusRequestDto payload)
         {
             int updated = 0;
             int skipped = 0;
@@ -387,10 +396,10 @@ namespace ShoesShop.Api.Services
             if (updated > 0)
                 await _context.SaveChangesAsync();
 
-            return (true, "Cập nhật hàng loạt thành công", new BulkUpdateResultDto { Updated = updated, Skipped = skipped });
+            return ServiceResult<BulkUpdateResultDto>.Success("BULK_UPDATE_SUCCESS", new BulkUpdateResultDto { Updated = updated, Skipped = skipped });
         }
 
-        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> GetAdminOrderDetailAsync(int orderId)
+        public async Task<ServiceResult<OrderResponseDto>> GetAdminOrderDetailAsync(int orderId)
         {
             var order = await _context.Orders
                 .Include(o => o.Items)
@@ -400,7 +409,7 @@ namespace ShoesShop.Api.Services
 
             if (order == null)
             {
-                return (false, "Không tìm thấy đơn hàng", null);
+                return ServiceResult<OrderResponseDto>.Failure("ORDER_NOT_FOUND", ErrorType.NotFound);
             }
 
             var responseDto = new OrderResponseDto
@@ -427,10 +436,10 @@ namespace ShoesShop.Api.Services
                 }).ToList()
             };
 
-            return (true, "Thành công", responseDto);
+            return ServiceResult<OrderResponseDto>.Success("GET_ADMIN_ORDER_DETAIL_SUCCESS", responseDto);
         }
 
-        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> UpdateOrderStatusAsync(int orderId, UpdateStatusRequestDto payload)
+        public async Task<ServiceResult<OrderResponseDto>> UpdateOrderStatusAsync(int orderId, UpdateStatusRequestDto payload)
         {
             var order = await _context.Orders
                 .Include(o => o.Items)
@@ -439,10 +448,10 @@ namespace ShoesShop.Api.Services
                 .FirstOrDefaultAsync(o => o.Id == orderId);
 
             if (order == null)
-                return (false, "Không tìm thấy đơn hàng", null);
+                return ServiceResult<OrderResponseDto>.Failure("ORDER_NOT_FOUND", ErrorType.NotFound);
 
             if (!AllowedTransitions.TryGetValue(order.Status, out var allowed) || !allowed.Contains(payload.Status))
-                return (false, $"Không thể chuyển từ '{order.Status}' sang '{payload.Status}'", null);
+                return ServiceResult<OrderResponseDto>.Failure("INVALID_STATUS_TRANSITION", ErrorType.Validation);
 
             if (payload.Status == "COMPLETED")
             {
@@ -472,47 +481,180 @@ namespace ShoesShop.Api.Services
             _context.Orders.Update(order);
             await _context.SaveChangesAsync();
 
-            var (_, _, updatedOrder) = await GetAdminOrderDetailAsync(order.Id);
-            return (true, "Cập nhật trạng thái thành công", updatedOrder);
+            var updatedOrderResult = await GetAdminOrderDetailAsync(order.Id);
+            return ServiceResult<OrderResponseDto>.Success("UPDATE_ORDER_STATUS_SUCCESS", updatedOrderResult.Data);
         }
 
-        public async Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> UpdateOrderNoteAsync(int orderId, UpdateNoteRequestDto payload)
+        public async Task<ServiceResult<OrderResponseDto>> UpdateOrderNoteAsync(int orderId, UpdateNoteRequestDto payload)
         {
             var order = await _context.Orders.FirstOrDefaultAsync(o => o.Id == orderId);
             if (order == null)
-                return (false, "Không tìm thấy đơn hàng", null);
+                return ServiceResult<OrderResponseDto>.Failure("ORDER_NOT_FOUND", ErrorType.NotFound);
 
             order.AdminNote = payload.Note;
             _context.Orders.Update(order);
             await _context.SaveChangesAsync();
 
-            var (_, _, updatedOrder) = await GetAdminOrderDetailAsync(order.Id);
-            return (true, "Cập nhật ghi chú thành công", updatedOrder);
+            var updatedOrderResult = await GetAdminOrderDetailAsync(order.Id);
+            return ServiceResult<OrderResponseDto>.Success("UPDATE_ORDER_NOTE_SUCCESS", updatedOrderResult.Data);
         }
 
-        public async Task<(bool IsSuccess, string Message, string? Data)> GetOrderStatusByCodeAsync(string orderCode)
+        public async Task<ServiceResult<string>> GetOrderStatusByCodeAsync(string orderCode)
         {
             var order = await _context.Orders.FirstOrDefaultAsync(o => o.OrderCode == orderCode);
             if (order == null)
-                return (false, "Không tìm thấy đơn hàng", null);
+                return ServiceResult<string>.Failure("ORDER_NOT_FOUND", ErrorType.NotFound);
 
-            return (true, "Thành công", order.Status);
+            return ServiceResult<string>.Success("GET_ORDER_STATUS_SUCCESS", order.Status);
         }
 
-        public async Task<(bool IsSuccess, string Message)> MarkOrderAsPaidAsync(string orderCode)
+        public async Task<ServiceResult<object>> MarkOrderAsPaidAsync(string orderCode)
         {
             var order = await _context.Orders.FirstOrDefaultAsync(o => o.OrderCode == orderCode);
-            if (order == null) return (false, "Không tìm thấy đơn hàng");
+            if (order == null) return ServiceResult<object>.Failure("ORDER_NOT_FOUND", ErrorType.NotFound);
 
             if (order.Status == "PENDING_PAYMENT")
             {
                 order.Status = "PAID";
                 _context.Orders.Update(order);
                 await _context.SaveChangesAsync();
-                return (true, "Cập nhật trạng thái thành PAID thành công");
+                return ServiceResult<object>.Success("MARK_ORDER_AS_PAID_SUCCESS");
             }
 
-            return (false, $"Đơn hàng đang ở trạng thái {order.Status}");
+            return ServiceResult<object>.Failure("ORDER_NOT_PENDING_PAYMENT", ErrorType.Conflict);
+        }
+
+        public async Task<ServiceResult<object>> CheckPayosStatusAsync(long orderCode)
+        {
+            var statusResult = await GetOrderStatusByCodeAsync(orderCode.ToString());
+            var status = statusResult.Data;
+            if (status == null) return ServiceResult<object>.Failure("NOT_FOUND", ErrorType.NotFound);
+
+            if (status != "PENDING_PAYMENT") return ServiceResult<object>.Success("CHECK_PAYOS_STATUS_SUCCESS", new { status = status });
+
+            try
+            {
+                var infoResult = await _payosService.GetPaymentLinkInformation(orderCode);
+                var info = infoResult.Data;
+                if (!infoResult.IsSuccess || info == null) return ServiceResult<object>.Success("CHECK_PAYOS_STATUS_SUCCESS", new { status = status, payosStatus = "null_response" });
+
+                var payosStatus = info.Status.ToString();
+                var paidStatuses = new[] { "paid", "completed", "approved", "received" };
+                bool isPaid = paidStatuses.Contains(payosStatus.ToLowerInvariant());
+
+                if (isPaid)
+                {
+                    await MarkOrderAsPaidAsync(orderCode.ToString());
+                    return ServiceResult<object>.Success("CHECK_PAYOS_STATUS_SUCCESS", new { status = "PAID", payosStatus = payosStatus });
+                }
+                return ServiceResult<object>.Success("CHECK_PAYOS_STATUS_SUCCESS", new { status = status, payosStatus = payosStatus });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Lỗi khi check status PayOS: {OrderCode}", orderCode);
+                return ServiceResult<object>.Failure("CHECK_PAYOS_ERROR", ErrorType.InternalServerError);
+            }
+        }
+
+        public async Task<ServiceResult<object>> ConfirmPayosReturnAsync(long orderCode)
+        {
+            var statusResult = await GetOrderStatusByCodeAsync(orderCode.ToString());
+            var status = statusResult.Data;
+            if (status == null) return ServiceResult<object>.Success("CONFIRM_PAYOS_RETURN_SUCCESS", new { confirmed = false });
+
+            if (status == "PAID") return ServiceResult<object>.Success("CONFIRM_PAYOS_RETURN_SUCCESS", new { confirmed = true, status = "PAID" });
+            if (status != "PENDING_PAYMENT") return ServiceResult<object>.Success("CONFIRM_PAYOS_RETURN_SUCCESS", new { confirmed = false });
+
+            try
+            {
+                var infoResult = await _payosService.GetPaymentLinkInformation(orderCode);
+                var info = infoResult.Data;
+                if (!infoResult.IsSuccess || info == null) return ServiceResult<object>.Success("CONFIRM_PAYOS_RETURN_SUCCESS", new { confirmed = false });
+
+                var payosStatus = info.Status.ToString();
+                var paidStatuses = new[] { "paid", "completed", "approved", "received" };
+                bool isPaid = paidStatuses.Contains(payosStatus.ToLowerInvariant());
+
+                if (isPaid)
+                {
+                    await MarkOrderAsPaidAsync(orderCode.ToString());
+                    return ServiceResult<object>.Success("CONFIRM_PAYOS_RETURN_SUCCESS", new { confirmed = true, status = "PAID", payosStatus = payosStatus });
+                }
+                return ServiceResult<object>.Success("CONFIRM_PAYOS_RETURN_SUCCESS", new { confirmed = false, payosStatus = payosStatus });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Lỗi khi confirm return PayOS: {OrderCode}", orderCode);
+                return ServiceResult<object>.Failure("CONFIRM_PAYOS_ERROR", ErrorType.InternalServerError);
+            }
+        }
+
+        public async Task<ServiceResult<object>> CheckVnpayStatusAsync(string orderCode)
+        {
+            var statusResult = await GetOrderStatusByCodeAsync(orderCode);
+            var status = statusResult.Data;
+            if (status == null) return ServiceResult<object>.Failure("NOT_FOUND", ErrorType.NotFound);
+
+            return ServiceResult<object>.Success("CHECK_VNPAY_STATUS_SUCCESS", new { status = status });
+        }
+
+        public async Task<ServiceResult<object>> VnpayConfirmReturnAsync(Dictionary<string, string> queryParams)
+        {
+            var queryCollection = new QueryCollection(queryParams.ToDictionary(k => k.Key, v => new Microsoft.Extensions.Primitives.StringValues(v.Value)));
+
+            var verifyResult = _vnpayService.VerifyReturnParams(queryCollection);
+            if (!verifyResult.IsSuccess || !verifyResult.Data)
+                return ServiceResult<object>.Success("VNPAY_CONFIRM_RETURN_SUCCESS", new { confirmed = false, reason = "invalid_signature" });
+
+            string responseCode = queryParams.ContainsKey("vnp_ResponseCode") ? queryParams["vnp_ResponseCode"] : "";
+            string orderCode = queryParams.ContainsKey("vnp_TxnRef") ? queryParams["vnp_TxnRef"] : "";
+
+            if (responseCode != "00")
+                return ServiceResult<object>.Success("VNPAY_CONFIRM_RETURN_SUCCESS", new { confirmed = false, reason = $"vnpay_code:{responseCode}" });
+
+            var statusResult = await GetOrderStatusByCodeAsync(orderCode);
+            var status = statusResult.Data;
+            if (status == null)
+                return ServiceResult<object>.Success("VNPAY_CONFIRM_RETURN_SUCCESS", new { confirmed = false, reason = "order_not_found" });
+
+            if (status == "PAID")
+                return ServiceResult<object>.Success("VNPAY_CONFIRM_RETURN_SUCCESS", new { confirmed = true, status = "PAID" });
+
+            if (status == "PENDING_PAYMENT")
+            {
+                await MarkOrderAsPaidAsync(orderCode);
+                return ServiceResult<object>.Success("VNPAY_CONFIRM_RETURN_SUCCESS", new { confirmed = true, status = "PAID" });
+            }
+
+            return ServiceResult<object>.Success("VNPAY_CONFIRM_RETURN_SUCCESS", new { confirmed = false, reason = $"wrong_status:{status}" });
+        }
+        public async Task<ServiceResult<object>> HandlePayosWebhookAsync(PayOS.Models.Webhooks.Webhook body)
+        {
+            var verifyResult = await _payosService.VerifyPaymentWebhookData(body);
+            if (verifyResult.IsSuccess && verifyResult.Data != null)
+            {
+                if (verifyResult.Data.Code == "00")
+                {
+                    await MarkOrderAsPaidAsync(verifyResult.Data.OrderCode.ToString());
+                }
+                return ServiceResult<object>.Success("PAYOS_WEBHOOK_SUCCESS");
+            }
+            return ServiceResult<object>.Failure(verifyResult.MessageCode, ErrorType.Validation);
+        }
+
+        public async Task<ServiceResult<object>> HandleVnpayIpnAsync(Microsoft.AspNetCore.Http.IQueryCollection queryParams)
+        {
+            var verifyResult = _vnpayService.VerifyReturnParams(queryParams);
+            if (!verifyResult.IsSuccess || !verifyResult.Data)
+                return ServiceResult<object>.Failure("INVALID_SIGNATURE", ErrorType.Validation);
+
+            string responseCode = queryParams["vnp_ResponseCode"].ToString();
+            string orderCode = queryParams["vnp_TxnRef"].ToString();
+
+            if (responseCode == "00" && !string.IsNullOrEmpty(orderCode))
+                await MarkOrderAsPaidAsync(orderCode);
+
+            return ServiceResult<object>.Success("VNPAY_IPN_SUCCESS");
         }
 
         private async Task AutoCancelPayOsOrderAsync(int orderId)

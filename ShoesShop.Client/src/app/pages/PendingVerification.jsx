@@ -28,7 +28,7 @@ export function PendingVerification() {
       await authService.resendVerification(email);
       toast.success("Đã gửi lại email xác nhận! Vui lòng kiểm tra hộp thư.");
     } catch (err) {
-      const msg = err?.response?.data?.detail || "Gửi lại thất bại. Vui lòng thử lại sau.";
+      const msg = err?.response?.data?.messageCode || "Gửi lại thất bại. Vui lòng thử lại sau.";
       toast.error(msg);
     } finally {
       setResending(false);

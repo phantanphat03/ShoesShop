@@ -14,7 +14,7 @@ public class RecommendationService : IRecommendationService
         _db = db;
     }
 
-    public async Task<(bool IsSuccess, string Message, List<ProductResponse>? Data)> GetRecommendationsAsync(int productId, int topN = 10)
+    public async Task<ServiceResult<List<ProductResponse>>> GetRecommendationsAsync(int productId, int topN = 10)
     {
         var targetProduct = await _db.Products
             .AsNoTracking()
@@ -22,7 +22,7 @@ public class RecommendationService : IRecommendationService
 
         if (targetProduct == null)
         {
-            return (false, "Không tìm thấy sản phẩm để làm cơ sở gợi ý.", null);
+            return ServiceResult<List<ProductResponse>>.Failure("PRODUCT_NOT_FOUND", ErrorType.NotFound);
         }
 
         var recommendations = await _db.Products
@@ -59,9 +59,9 @@ public class RecommendationService : IRecommendationService
 
         if (recommendations == null || !recommendations.Any())
         {
-            return (true, "Không có sản phẩm gợi ý phù hợp.", new List<ProductResponse>());
+            return ServiceResult<List<ProductResponse>>.Success("GET_RECOMMENDATIONS_SUCCESS", new List<ProductResponse>());
         }
 
-        return (true, "Lấy danh sách gợi ý thành công.", recommendations);
+        return ServiceResult<List<ProductResponse>>.Success("GET_RECOMMENDATIONS_SUCCESS", recommendations);
     }
 }

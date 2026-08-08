@@ -4,6 +4,6 @@ namespace ShoesShop.Api.Interfaces;
 
 public interface IStatsService
 {
-    Task<(bool IsSuccess, string Message, StatsResponseDto? Data)> GetOverallStatsAsync();
-    Task<(bool IsSuccess, string Message, ChartDataResponseDto? Data)> GetChartDataAsync(int days);
+    Task<ServiceResult<StatsResponseDto>> GetOverallStatsAsync();
+    Task<ServiceResult<ChartDataResponseDto>> GetChartDataAsync(int days);
 }

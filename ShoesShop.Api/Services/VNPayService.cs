@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
+using ShoesShop.Api.DTOs;
 using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Services;
@@ -15,7 +16,7 @@ public class VNPayService : IVNPayService
         _config = config;
     }
 
-    public string CreatePaymentUrl(string orderCode, decimal amount, string clientIp)
+    public ServiceResult<string> CreatePaymentUrl(string orderCode, decimal amount, string clientIp)
     {
         var vnpayConfig = _config.GetSection("VNPay");
         string tmnCode = vnpayConfig["TmnCode"] ?? string.Empty;
@@ -48,10 +49,10 @@ public class VNPayService : IVNPayService
 
         var finalUrl = $"{url}?{signData}&vnp_SecureHash={vnp_SecureHash}";
 
-        return finalUrl;
+        return ServiceResult<string>.Success("PAYMENT_URL_CREATED", finalUrl);
     }
 
-    public bool VerifyReturnParams(IQueryCollection queryData)
+    public ServiceResult<bool> VerifyReturnParams(IQueryCollection queryData)
     {
         var vnpayConfig = _config.GetSection("VNPay");
         string hashSecret = vnpayConfig["HashSecret"] ?? string.Empty;
@@ -68,7 +69,8 @@ public class VNPayService : IVNPayService
         var signData = string.Join("&", signParams.Select(kv => $"{kv.Key}={WebUtility.UrlEncode(kv.Value)}"));
         var expectedHash = HmacSHA512(hashSecret, signData);
 
-        return string.Equals(receivedHash, expectedHash, StringComparison.OrdinalIgnoreCase);
+        var isValid = string.Equals(receivedHash, expectedHash, StringComparison.OrdinalIgnoreCase);
+        return ServiceResult<bool>.Success("SIGNATURE_VERIFIED", isValid);
     }
 
     private string HmacSHA512(string key, string inputData)

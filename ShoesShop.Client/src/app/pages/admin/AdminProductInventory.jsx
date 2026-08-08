@@ -55,7 +55,7 @@ export function AdminProductInventory() {
       setNewQuantity("");
       fetchProductAndInventories();
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Lỗi khi thêm cỡ giày");
+      toast.error(err.response?.data?.messageCode || "Lỗi khi thêm cỡ giày");
     }
   };
 
@@ -76,7 +76,7 @@ export function AdminProductInventory() {
       setEditingId(null);
       fetchProductAndInventories();
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Lỗi khi cập nhật");
+      toast.error(err.response?.data?.messageCode || "Lỗi khi cập nhật");
     }
   };
 

@@ -4,6 +4,6 @@ namespace ShoesShop.Api.Interfaces;
 
 public interface ISettingService
 {
-    Task<(bool IsSuccess, string Message, SettingsDto? Data)> GetSettingsAsync();
-    Task<(bool IsSuccess, string Message, SettingsDto? Data)> UpdateSettingsAsync(SettingsDto dto);
+    Task<ServiceResult<SettingsDto>> GetSettingsAsync();
+    Task<ServiceResult<SettingsDto>> UpdateSettingsAsync(SettingsDto dto);
 }

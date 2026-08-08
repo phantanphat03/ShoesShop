@@ -28,10 +28,10 @@ export function ForgotPassword() {
 
     try {
       const response = await authService.forgotPassword(email);
-      toast.success(response?.message || "Yêu cầu khôi phục mật khẩu đã được gửi!");
+      toast.success(response?.messageCode || "Yêu cầu khôi phục mật khẩu đã được gửi!");
       setIsSuccess(true);
     } catch (err) {
-      const msg = err?.response?.data?.detail || "Gửi yêu cầu thất bại";
+      const msg = err?.response?.data?.messageCode || "Gửi yêu cầu thất bại";
       toast.error(msg);
     } finally {
       setIsLoading(false);

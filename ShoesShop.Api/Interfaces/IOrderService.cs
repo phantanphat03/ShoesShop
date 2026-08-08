@@ -4,18 +4,25 @@ namespace ShoesShop.Api.Interfaces;
 
 public interface IOrderService
 {
-    Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> CreateOrderAsync(int userId, OrderCreateRequestDto payload);
-    Task<(bool IsSuccess, string Message, IEnumerable<OrderResponseDto>? Data)> GetMyOrdersAsync(int userId);
-    Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> GetOrderDetailAsync(int userId, string orderIdOrCode);
-    Task<(bool IsSuccess, string Message)> CancelOrderAsync(int userId, int orderId);
+    Task<ServiceResult<OrderResponseDto>> CreateOrderAsync(int userId, OrderCreateRequestDto payload);
+    Task<ServiceResult<IEnumerable<OrderResponseDto>>> GetMyOrdersAsync(int userId);
+    Task<ServiceResult<OrderResponseDto>> GetOrderDetailAsync(int userId, string orderIdOrCode);
+    Task<ServiceResult<object>> CancelOrderAsync(int userId, int orderId);
 
-    Task<(bool IsSuccess, string Message, PaginatedOrderResponseDto? Data)> GetAllOrdersAsync(int page, int limit, string? status, string? search, string? dateFrom, string? dateTo);
-    Task<(bool IsSuccess, string Message, byte[]? Data)> ExportOrdersCsvAsync(string? status, string? search, string? dateFrom, string? dateTo);
-    Task<(bool IsSuccess, string Message, BulkUpdateResultDto? Data)> BulkUpdateStatusAsync(BulkUpdateStatusRequestDto payload);
-    Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> GetAdminOrderDetailAsync(int orderId);
-    Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> UpdateOrderStatusAsync(int orderId, UpdateStatusRequestDto payload);
-    Task<(bool IsSuccess, string Message, OrderResponseDto? Data)> UpdateOrderNoteAsync(int orderId, UpdateNoteRequestDto payload);
+    Task<ServiceResult<PaginatedOrderResponseDto>> GetAllOrdersAsync(int page, int limit, string? status, string? search, string? dateFrom, string? dateTo);
+    Task<ServiceResult<byte[]>> ExportOrdersCsvAsync(string? status, string? search, string? dateFrom, string? dateTo);
+    Task<ServiceResult<BulkUpdateResultDto>> BulkUpdateStatusAsync(BulkUpdateStatusRequestDto payload);
+    Task<ServiceResult<OrderResponseDto>> GetAdminOrderDetailAsync(int orderId);
+    Task<ServiceResult<OrderResponseDto>> UpdateOrderStatusAsync(int orderId, UpdateStatusRequestDto payload);
+    Task<ServiceResult<OrderResponseDto>> UpdateOrderNoteAsync(int orderId, UpdateNoteRequestDto payload);
 
-    Task<(bool IsSuccess, string Message, string? Data)> GetOrderStatusByCodeAsync(string orderCode);
-    Task<(bool IsSuccess, string Message)> MarkOrderAsPaidAsync(string orderCode);
+    Task<ServiceResult<string>> GetOrderStatusByCodeAsync(string orderCode);
+    Task<ServiceResult<object>> MarkOrderAsPaidAsync(string orderCode);
+
+    Task<ServiceResult<object>> CheckPayosStatusAsync(long orderCode);
+    Task<ServiceResult<object>> ConfirmPayosReturnAsync(long orderCode);
+    Task<ServiceResult<object>> CheckVnpayStatusAsync(string orderCode);
+    Task<ServiceResult<object>> VnpayConfirmReturnAsync(Dictionary<string, string> queryParams);
+    Task<ServiceResult<object>> HandlePayosWebhookAsync(PayOS.Models.Webhooks.Webhook body);
+    Task<ServiceResult<object>> HandleVnpayIpnAsync(Microsoft.AspNetCore.Http.IQueryCollection queryParams);
 }

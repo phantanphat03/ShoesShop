@@ -58,11 +58,11 @@ export function Register() {
     setIsLoading(true);
     try {
       const result = await register(formData.name, formData.email, formData.password, formData.confirmPassword);
-      toast.success(result?.message || "Đăng ký thành công! Vui lòng xác thực email.");
+      toast.success(result?.messageCode || "Đăng ký thành công! Vui lòng xác thực email.");
       navigate("/pending-verification", { state: { email: formData.email } });
     } catch (error) {
       const data = error?.response?.data;
-      const msg = data?.detail || data?.message || data?.error || "Đăng ký thất bại. Vui lòng thử lại.";
+      const msg = data?.messageCode || "Đăng ký thất bại. Vui lòng thử lại.";
       toast.error(msg);
     } finally {
       setIsLoading(false);

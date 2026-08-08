@@ -66,7 +66,7 @@ export function Login() {
       navigate("/");
     } catch (error) {
       const data = error?.response?.data;
-      const msg = data?.detail || data?.message || data?.error || "Đăng nhập thất bại";
+      const msg = data?.messageCode || "Đăng nhập thất bại";
       toast.error(msg);
     } finally {
       setIsLoading(false);

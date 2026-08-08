@@ -105,7 +105,7 @@ export function Checkout() {
       setOrderSuccess(order);
       await fetchCart();
     } catch (err) {
-      toast.error(err?.response?.data?.message ?? "Đặt hàng thất bại!");
+      toast.error(err?.response?.data?.messageCode ?? "Đặt hàng thất bại!");
     } finally {
       setIsSubmitting(false);
     }

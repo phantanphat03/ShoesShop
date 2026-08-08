@@ -62,7 +62,7 @@ export function AdminOrders() {
       toast.success(`Đã cập nhật → ${STATUS_LABELS[newStatus]}`);
       fetchOrders();
       if (selectedOrder?.id === orderId) setSelectedOrder(p => ({ ...p, status: newStatus }));
-    } catch (err) { toast.error(err?.response?.data?.detail ?? "Cập nhật thất bại"); }
+    } catch (err) { toast.error(err?.response?.data?.messageCode ?? "Cập nhật thất bại"); }
   };
 
   const handleViewDetail = async (orderId) => {

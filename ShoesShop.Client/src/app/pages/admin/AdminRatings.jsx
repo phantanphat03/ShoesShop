@@ -36,7 +36,7 @@ export function AdminRatings() {
       toast.success("Đã xóa đánh giá");
       fetchRatings();
     } catch (err) {
-      toast.error(err?.response?.data?.detail ?? "Xóa thất bại");
+      toast.error(err?.response?.data?.messageCode ?? "Xóa thất bại");
     }
   };
 

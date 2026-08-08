@@ -4,5 +4,5 @@ namespace ShoesShop.Api.Interfaces;
 
 public interface IRecommendationService
 {
-    Task<(bool IsSuccess, string Message, List<ProductResponse>? Data)> GetRecommendationsAsync(int productId, int topN = 10);
+    Task<ServiceResult<List<ProductResponse>>> GetRecommendationsAsync(int productId, int topN = 10);
 }

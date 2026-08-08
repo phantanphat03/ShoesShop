@@ -23,7 +23,7 @@ export function AdminSettings() {
       await adminService.updateShopSettings(form);
       toast.success("Đã lưu cài đặt");
     } catch (err) {
-      toast.error(err?.response?.data?.detail ?? "Lưu thất bại");
+      toast.error(err?.response?.data?.messageCode ?? "Lưu thất bại");
     } finally {
       setSaving(false);
     }
@@ -41,7 +41,7 @@ export function AdminSettings() {
       toast.success("Đã đổi mật khẩu thành công");
       setPwForm({ old_password: "", new_password: "", confirm_password: "" });
     } catch (err) {
-      toast.error(err?.response?.data?.detail ?? "Đổi mật khẩu thất bại");
+      toast.error(err?.response?.data?.messageCode ?? "Đổi mật khẩu thất bại");
     } finally {
       setPwSaving(false);
     }

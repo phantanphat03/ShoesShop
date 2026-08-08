@@ -48,7 +48,7 @@ export function ResetPassword() {
       navigate("/login");
     } catch (err) {
       const data = err?.response?.data;
-      toast.error(data?.detail || data?.message || "Đặt lại mật khẩu thất bại");
+      toast.error(data?.messageCode || "Đặt lại mật khẩu thất bại");
     } finally {
       setIsLoading(false);
     }

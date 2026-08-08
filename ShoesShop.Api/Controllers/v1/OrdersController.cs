@@ -6,10 +6,9 @@ using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Controllers.v1;
 
-[ApiController]
 [Route("api/v1/[controller]")]
 [Authorize]
-public class OrdersController : ControllerBase
+public class OrdersController : BaseApiController
 {
     private readonly IOrderService _orderService;
 
@@ -23,11 +22,7 @@ public class OrdersController : ControllerBase
     {
         var userId = User.GetUserId();
         var result = await _orderService.CreateOrderAsync(userId, request);
-
-        if (!result.IsSuccess)
-            return BadRequest(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return StatusCode(201, new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result, StatusCodes.Status201Created);
     }
 
     [HttpGet]
@@ -35,11 +30,7 @@ public class OrdersController : ControllerBase
     {
         var userId = User.GetUserId();
         var result = await _orderService.GetMyOrdersAsync(userId);
-
-        if (!result.IsSuccess)
-            return BadRequest(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpGet("{orderIdOrCode}")]
@@ -47,11 +38,7 @@ public class OrdersController : ControllerBase
     {
         var userId = User.GetUserId();
         var result = await _orderService.GetOrderDetailAsync(userId, orderIdOrCode);
-
-        if (!result.IsSuccess)
-            return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpPut("{orderId}/cancel")]
@@ -59,15 +46,6 @@ public class OrdersController : ControllerBase
     {
         var userId = User.GetUserId();
         var result = await _orderService.CancelOrderAsync(userId, orderId);
-
-        if (!result.IsSuccess)
-        {
-            if (result.Message.Contains("Không tìm thấy"))
-                return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-            return BadRequest(new { isSuccess = false, message = result.Message, data = (object?)null });
-        }
-
-        return Ok(new { isSuccess = true, message = result.Message, data = (object?)null });
+        return HandleResult(result);
     }
 }

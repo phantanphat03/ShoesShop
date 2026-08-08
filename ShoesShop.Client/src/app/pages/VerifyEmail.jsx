@@ -43,7 +43,7 @@ export function VerifyEmail() {
       .catch((err) => {
         const data = err?.response?.data;
         setStatus(STATUS.ERROR);
-        setErrorMsg(data?.detail || data?.message || "Liên kết đã hết hạn hoặc không hợp lệ.");
+        setErrorMsg(data?.messageCode || "Liên kết đã hết hạn hoặc không hợp lệ.");
       });
   }, [searchParams]);
 

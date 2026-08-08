@@ -5,10 +5,9 @@ using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Controllers.v1.Admin;
 
-[ApiController]
 [Route("api/v1/admin/[controller]")]
 [Authorize(Roles = "Admin")]
-public class SettingsController : ControllerBase
+public class SettingsController : BaseApiController
 {
     private readonly ISettingService _settingService;
 
@@ -18,9 +17,9 @@ public class SettingsController : ControllerBase
     }
 
     [HttpPut]
-    public async Task<ActionResult<SettingsDto>> UpdateSettings([FromBody] SettingsDto dto)
+    public async Task<IActionResult> UpdateSettings([FromBody] SettingsDto dto)
     {
         var result = await _settingService.UpdateSettingsAsync(dto);
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 }

@@ -71,7 +71,7 @@ export function Profile() {
       toast.success("Cập nhật thông tin thành công!");
       await refreshUser();
     } catch (error) {
-      toast.error(error?.response?.data?.message ?? "Cập nhật thất bại.");
+      toast.error(error?.response?.data?.messageCode ?? "Cập nhật thất bại.");
     } finally {
       setIsUpdating(false);
     }
@@ -103,7 +103,7 @@ export function Profile() {
       toast.success("Đổi mật khẩu thành công!");
       setPasswordForm({ old_password: "", new_password: "", confirm_password: "" });
     } catch (error) {
-      toast.error(error?.response?.data?.message ?? "Đổi mật khẩu thất bại.");
+      toast.error(error?.response?.data?.messageCode ?? "Đổi mật khẩu thất bại.");
     } finally {
       setIsChangingPassword(false);
     }

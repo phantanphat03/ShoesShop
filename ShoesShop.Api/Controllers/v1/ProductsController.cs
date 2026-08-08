@@ -2,12 +2,13 @@ using Microsoft.AspNetCore.Mvc;
 using ShoesShop.Api.DTOs;
 using ShoesShop.Api.Interfaces;
 using ShoesShop.Api.Services;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace ShoesShop.Api.Controllers.v1;
 
-[ApiController]
 [Route("api/v1/[controller]")]
-public class ProductsController : ControllerBase
+public class ProductsController : BaseApiController
 {
     private readonly IProductService _productService;
     private readonly IRecommendationService _recService;
@@ -33,47 +34,34 @@ public class ProductsController : ControllerBase
             page: page, limit: limit, search: search,
             brandIds: brand, minPrice: minPrice, maxPrice: maxPrice,
             sortBy: sortBy, sizes: sizes);
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpGet("sizes")]
     public async Task<IActionResult> GetAvailableSizes()
     {
         var result = await _productService.GetAvailableSizesAsync();
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpGet("slug/{slug}")]
     public async Task<IActionResult> GetProductBySlug(string slug)
     {
         var result = await _productService.GetProductBySlugAsync(slug);
-        if (!result.IsSuccess)
-            return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return Ok(new { isSuccess = true, message = result.Message, data = ProductService.MapToProductDetailResponse(result.Data!) });
+        return HandleResult(result);
     }
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetProduct(int id)
     {
         var result = await _productService.GetProductAsync(id);
-        if (!result.IsSuccess)
-            return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return Ok(new { isSuccess = true, message = result.Message, data = ProductService.MapToProductDetailResponse(result.Data!) });
+        return HandleResult(result);
     }
 
     [HttpGet("{id:int}/recommendations")]
     public async Task<IActionResult> GetRecommendations(int id, [FromQuery] int topN = 10)
     {
         var result = await _recService.GetRecommendationsAsync(id, topN);
-        if (!result.IsSuccess)
-        {
-            if (result.Message.Contains("Không tìm thấy"))
-                return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-            return BadRequest(new { isSuccess = false, message = result.Message, data = (object?)null });
-        }
-
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 }

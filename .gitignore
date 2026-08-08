@@ -1,6 +1,7 @@
-# Environment
+# Environment & secrets
 .env
 .env.*
+ShoesShop.Api/appsettings.json
 
 # ASP.NET Core
 ShoesShop.Api/bin/

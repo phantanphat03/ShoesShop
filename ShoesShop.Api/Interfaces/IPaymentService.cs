@@ -1,18 +1,19 @@
 using Microsoft.AspNetCore.Http;
 using PayOS.Models.V2.PaymentRequests;
 using PayOS.Models.Webhooks;
+using ShoesShop.Api.DTOs;
 
 namespace ShoesShop.Api.Interfaces;
 
 public interface IPayOSService
 {
-    Task<CreatePaymentLinkResponse> CreatePaymentLink(int orderId, decimal amount, string orderCode);
-    Task<WebhookData> VerifyPaymentWebhookData(Webhook webhookBody);
-    Task<PaymentLink> GetPaymentLinkInformation(long orderCode);
+    Task<ServiceResult<CreatePaymentLinkResponse>> CreatePaymentLink(int orderId, decimal amount, string orderCode);
+    Task<ServiceResult<WebhookData>> VerifyPaymentWebhookData(Webhook webhookBody);
+    Task<ServiceResult<PaymentLink>> GetPaymentLinkInformation(long orderCode);
 }
 
 public interface IVNPayService
 {
-    string CreatePaymentUrl(string orderCode, decimal amount, string clientIp);
-    bool VerifyReturnParams(IQueryCollection queryData);
+    ServiceResult<string> CreatePaymentUrl(string orderCode, decimal amount, string clientIp);
+    ServiceResult<bool> VerifyReturnParams(IQueryCollection queryData);
 }

@@ -47,7 +47,7 @@ export function Orders() {
       const data = await orderService.getMyOrders();
       setOrders(data);
     } catch (error) {
-      toast.error(error?.response?.data?.detail ?? "Không thể hủy đơn hàng.");
+      toast.error(error?.response?.data?.messageCode ?? "Không thể hủy đơn hàng.");
     }
   };
 

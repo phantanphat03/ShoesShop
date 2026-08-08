@@ -14,7 +14,7 @@ public class StatsService : IStatsService
         _context = context;
     }
 
-    public async Task<(bool IsSuccess, string Message, StatsResponseDto? Data)> GetOverallStatsAsync()
+    public async Task<ServiceResult<StatsResponseDto>> GetOverallStatsAsync()
     {
         int totalOrders = await _context.Orders.CountAsync();
 
@@ -38,7 +38,7 @@ public class StatsService : IStatsService
         int totalUsers = await _context.Users.CountAsync();
         int totalProducts = await _context.Products.CountAsync();
 
-        return (true, "Thành công", new StatsResponseDto
+        return ServiceResult<StatsResponseDto>.Success("GET_OVERALL_STATS_SUCCESS", new StatsResponseDto
         {
             TotalOrders = totalOrders,
             TotalRevenue = totalRevenue,
@@ -52,8 +52,11 @@ public class StatsService : IStatsService
         });
     }
 
-    public async Task<(bool IsSuccess, string Message, ChartDataResponseDto? Data)> GetChartDataAsync(int days)
+    public async Task<ServiceResult<ChartDataResponseDto>> GetChartDataAsync(int days)
     {
+        if (days < 7) days = 7;
+        if (days > 90) days = 90;
+
         var since = DateTime.UtcNow.AddDays(-days);
         var completedStatuses = new[] { "COMPLETED", "PAID" };
 
@@ -110,7 +113,7 @@ public class StatsService : IStatsService
             Revenue = r.Revenue
         }).ToList();
 
-        return (true, "Thành công", new ChartDataResponseDto
+        return ServiceResult<ChartDataResponseDto>.Success("GET_CHART_DATA_SUCCESS", new ChartDataResponseDto
         {
             RevenueByDay = revenueByDay,
             TopProducts = topProducts,

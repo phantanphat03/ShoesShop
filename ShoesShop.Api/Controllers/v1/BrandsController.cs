@@ -4,9 +4,8 @@ using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Controllers.v1;
 
-[ApiController]
 [Route("api/v1/[controller]")]
-public class BrandsController : ControllerBase
+public class BrandsController : BaseApiController
 {
     private readonly IBrandService _brandService;
 
@@ -19,16 +18,13 @@ public class BrandsController : ControllerBase
     public async Task<IActionResult> GetBrands()
     {
         var result = await _brandService.GetBrandsAsync();
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data!.Select(b => new BrandResponse { Id = b.Id, Name = b.Name }) });
+        return HandleResult(result);
     }
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetBrand(int id)
     {
         var result = await _brandService.GetBrandAsync(id);
-        if (!result.IsSuccess)
-            return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return Ok(new { isSuccess = true, message = result.Message, data = new BrandResponse { Id = result.Data!.Id, Name = result.Data.Name } });
+        return HandleResult(result);
     }
 }

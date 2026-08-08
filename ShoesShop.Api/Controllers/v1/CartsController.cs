@@ -6,10 +6,9 @@ using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Controllers.v1;
 
-[ApiController]
 [Route("api/v1/[controller]")]
 [Authorize]
-public class CartsController : ControllerBase
+public class CartsController : BaseApiController
 {
     private readonly ICartService _cartService;
 
@@ -23,11 +22,7 @@ public class CartsController : ControllerBase
     {
         var userId = User.GetUserId();
         var result = await _cartService.GetMyCartAsync(userId);
-
-        if (!result.IsSuccess)
-            return BadRequest(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpPost("items")]
@@ -35,11 +30,7 @@ public class CartsController : ControllerBase
     {
         var userId = User.GetUserId();
         var result = await _cartService.AddItemAsync(userId, request.InventoryId, request.Quantity);
-
-        if (!result.IsSuccess)
-            return BadRequest(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return StatusCode(201, new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpPut("items/{itemId}")]
@@ -47,16 +38,7 @@ public class CartsController : ControllerBase
     {
         var userId = User.GetUserId();
         var result = await _cartService.UpdateItemAsync(userId, itemId, request.Quantity);
-
-        if (!result.IsSuccess)
-        {
-            if (result.Message.Contains("Không tìm thấy"))
-                return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-            return BadRequest(new { isSuccess = false, message = result.Message, data = (object?)null });
-        }
-
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpDelete("items/{itemId}")]
@@ -64,11 +46,7 @@ public class CartsController : ControllerBase
     {
         var userId = User.GetUserId();
         var result = await _cartService.DeleteItemAsync(userId, itemId);
-
-        if (!result.IsSuccess)
-            return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return NoContent();
+        return HandleResult(result);
     }
 
     [HttpDelete("clear")]
@@ -76,10 +54,6 @@ public class CartsController : ControllerBase
     {
         var userId = User.GetUserId();
         var result = await _cartService.ClearCartAsync(userId);
-
-        if (!result.IsSuccess)
-            return BadRequest(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return Ok(new { isSuccess = true, message = result.Message, data = (object?)null });
+        return HandleResult(result);
     }
 }

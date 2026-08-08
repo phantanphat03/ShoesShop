@@ -15,7 +15,7 @@ public class RatingService : IRatingService
         _context = context;
     }
 
-    public async Task<(bool IsSuccess, string Message, IEnumerable<RatingResponseDto>? Data)> GetByProductAsync(int productId)
+    public async Task<ServiceResult<IEnumerable<RatingResponseDto>>> GetByProductAsync(int productId)
     {
         var ratings = await _context.Ratings
             .AsNoTracking()
@@ -25,10 +25,10 @@ public class RatingService : IRatingService
             .OrderByDescending(r => r.CreatedAt)
             .ToListAsync();
 
-        return (true, "Thành công", ratings.Select(MapToResponseDto));
+        return ServiceResult<IEnumerable<RatingResponseDto>>.Success("GET_RATINGS_SUCCESS", ratings.Select(MapToResponseDto));
     }
 
-    public async Task<(bool IsSuccess, string Message, RatingResponseDto? Data)> GetByUserProductAsync(int productId, int userId)
+    public async Task<ServiceResult<RatingResponseDto>> GetByUserProductAsync(int productId, int userId)
     {
         var rating = await _context.Ratings
             .AsNoTracking()
@@ -37,19 +37,19 @@ public class RatingService : IRatingService
             .FirstOrDefaultAsync(r => r.ProductId == productId && r.UserId == userId);
 
         if (rating == null)
-            return (false, "Bạn chưa đánh giá sản phẩm này", null);
+            return ServiceResult<RatingResponseDto>.Failure("RATING_NOT_FOUND", ErrorType.NotFound);
 
-        return (true, "Thành công", MapToResponseDto(rating));
+        return ServiceResult<RatingResponseDto>.Success("GET_RATING_SUCCESS", MapToResponseDto(rating));
     }
 
-    public async Task<(bool IsSuccess, string Message, RatingResponseDto? Data)> CreateRatingAsync(int productId, RatingCreateDto dto, int userId)
+    public async Task<ServiceResult<RatingResponseDto>> CreateRatingAsync(int productId, RatingCreateDto dto, int userId)
     {
         var existingRating = await _context.Ratings
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.ProductId == productId && r.UserId == userId);
 
         if (existingRating != null)
-            return (false, "Bạn đã đánh giá sản phẩm này rồi!", null);
+            return ServiceResult<RatingResponseDto>.Failure("RATING_EXISTS", ErrorType.Conflict);
 
         var rating = new Rating
         {
@@ -71,10 +71,10 @@ public class RatingService : IRatingService
             .Include(r => r.Product)
             .FirstAsync(r => r.Id == rating.Id);
 
-        return (true, "Đánh giá thành công", MapToResponseDto(createdRating));
+        return ServiceResult<RatingResponseDto>.Success("CREATE_RATING_SUCCESS", MapToResponseDto(createdRating));
     }
 
-    public async Task<(bool IsSuccess, string Message, RatingResponseDto? Data)> UpdateRatingAsync(int ratingId, RatingUpdateDto dto, int userId)
+    public async Task<ServiceResult<RatingResponseDto>> UpdateRatingAsync(int ratingId, RatingUpdateDto dto, int userId)
     {
         var rating = await _context.Ratings
             .Include(r => r.User)
@@ -82,10 +82,10 @@ public class RatingService : IRatingService
             .FirstOrDefaultAsync(r => r.Id == ratingId);
 
         if (rating == null)
-            return (false, "Không tìm thấy đánh giá", null);
+            return ServiceResult<RatingResponseDto>.Failure("RATING_NOT_FOUND", ErrorType.NotFound);
 
         if (rating.UserId != userId)
-            return (false, "Bạn không có quyền chỉnh sửa đánh giá này", null);
+            return ServiceResult<RatingResponseDto>.Failure("NOT_AUTHORIZED", ErrorType.Forbidden);
 
         if (dto.RatingValue.HasValue)
             rating.RatingValue = dto.RatingValue.Value;
@@ -99,27 +99,27 @@ public class RatingService : IRatingService
         if (dto.RatingValue.HasValue)
             await SyncProductStatsAsync(rating.ProductId);
 
-        return (true, "Cập nhật đánh giá thành công", MapToResponseDto(rating));
+        return ServiceResult<RatingResponseDto>.Success("UPDATE_RATING_SUCCESS", MapToResponseDto(rating));
     }
 
-    public async Task<(bool IsSuccess, string Message)> DeleteRatingAsync(int ratingId, int userId)
+    public async Task<ServiceResult<object>> DeleteRatingAsync(int ratingId, int userId)
     {
         var rating = await _context.Ratings.FirstOrDefaultAsync(r => r.Id == ratingId);
         if (rating == null)
-            return (false, "Không tìm thấy đánh giá");
+            return ServiceResult<object>.Failure("RATING_NOT_FOUND", ErrorType.NotFound);
 
         if (rating.UserId != userId)
-            return (false, "Bạn không có quyền xóa đánh giá này");
+            return ServiceResult<object>.Failure("NOT_AUTHORIZED", ErrorType.Forbidden);
 
         int productId = rating.ProductId;
         _context.Ratings.Remove(rating);
         await _context.SaveChangesAsync();
         await SyncProductStatsAsync(productId);
 
-        return (true, "Xóa đánh giá thành công");
+        return ServiceResult<object>.Success("DELETE_RATING_SUCCESS");
     }
 
-    public async Task<(bool IsSuccess, string Message, PaginatedRatingResponse? Data)> GetAllRatingsAsync(int page, int limit, int? minRating)
+    public async Task<ServiceResult<PaginatedRatingResponse>> GetAllRatingsAsync(int page, int limit, int? minRating)
     {
         var query = _context.Ratings
             .AsNoTracking()
@@ -137,7 +137,7 @@ public class RatingService : IRatingService
             .Take(limit)
             .ToListAsync();
 
-        return (true, "Thành công", new PaginatedRatingResponse
+        return ServiceResult<PaginatedRatingResponse>.Success("GET_ALL_RATINGS_SUCCESS", new PaginatedRatingResponse
         {
             Total = total,
             Page = page,
@@ -146,18 +146,18 @@ public class RatingService : IRatingService
         });
     }
 
-    public async Task<(bool IsSuccess, string Message)> DeleteRatingAdminAsync(int ratingId)
+    public async Task<ServiceResult<object>> DeleteRatingAdminAsync(int ratingId)
     {
         var rating = await _context.Ratings.FirstOrDefaultAsync(r => r.Id == ratingId);
         if (rating == null)
-            return (false, "Không tìm thấy đánh giá");
+            return ServiceResult<object>.Failure("RATING_NOT_FOUND", ErrorType.NotFound);
 
         int productId = rating.ProductId;
         _context.Ratings.Remove(rating);
         await _context.SaveChangesAsync();
         await SyncProductStatsAsync(productId);
 
-        return (true, "Xóa đánh giá thành công");
+        return ServiceResult<object>.Success("DELETE_RATING_SUCCESS");
     }
 
     private async Task SyncProductStatsAsync(int productId)

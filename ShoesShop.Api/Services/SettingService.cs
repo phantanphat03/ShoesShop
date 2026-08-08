@@ -15,13 +15,13 @@ public class SettingService : ISettingService
         _context = context;
     }
 
-    public async Task<(bool IsSuccess, string Message, SettingsDto? Data)> GetSettingsAsync()
+    public async Task<ServiceResult<SettingsDto>> GetSettingsAsync()
     {
         var settings = await _context.ShopSettings.FirstOrDefaultAsync(s => s.Id == 1);
         if (settings == null)
-            return (true, "Thành công", new SettingsDto { ShopName = "P-SNKRS" });
+            return ServiceResult<SettingsDto>.Success("GET_SETTINGS_SUCCESS", new SettingsDto { ShopName = "P-SNKRS" });
 
-        return (true, "Thành công", new SettingsDto
+        return ServiceResult<SettingsDto>.Success("GET_SETTINGS_SUCCESS", new SettingsDto
         {
             ShopName = settings.ShopName,
             ShopEmail = settings.ShopEmail,
@@ -30,7 +30,7 @@ public class SettingService : ISettingService
         });
     }
 
-    public async Task<(bool IsSuccess, string Message, SettingsDto? Data)> UpdateSettingsAsync(SettingsDto dto)
+    public async Task<ServiceResult<SettingsDto>> UpdateSettingsAsync(SettingsDto dto)
     {
         var settings = await _context.ShopSettings.FirstOrDefaultAsync(s => s.Id == 1);
         if (settings == null)
@@ -47,7 +47,7 @@ public class SettingService : ISettingService
         settings.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        return (true, "Cập nhật cài đặt thành công", new SettingsDto
+        return ServiceResult<SettingsDto>.Success("UPDATE_SETTINGS_SUCCESS", new SettingsDto
         {
             ShopName = settings.ShopName,
             ShopEmail = settings.ShopEmail,

@@ -35,7 +35,7 @@ export function Cart() {
       setLoadingItemId(itemId);
       await updateQuantity(itemId, newQty);
     } catch (error) {
-      toast.error(error?.response?.data?.detail ?? "Không thể cập nhật số lượng!");
+      toast.error(error?.response?.data?.messageCode ?? "Không thể cập nhật số lượng!");
     } finally {
       setLoadingItemId(null);
     }

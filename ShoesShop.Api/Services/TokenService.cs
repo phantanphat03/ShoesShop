@@ -65,7 +65,7 @@ public class TokenService : ITokenService
         return Convert.ToBase64String(randomNumber);
     }
 
-    public async Task SaveSessionAsync(int userId, string refreshToken, string? deviceName, string? ipAddress)
+    public async Task<ServiceResult<object>> SaveSessionAsync(int userId, string refreshToken, string? deviceName, string? ipAddress)
     {
         var expiryDays = int.Parse(_config["JwtSettings:ExpiryDays"] ?? "7");
         var session = new Session
@@ -81,10 +81,15 @@ public class TokenService : ITokenService
 
         _context.Sessions.Add(session);
         await _context.SaveChangesAsync();
+        
+        return ServiceResult<object>.Success("SESSION_SAVED");
     }
 
-    public async Task<AuthResponseDto?> RefreshAccessTokenAsync(string refreshToken)
+    public async Task<ServiceResult<AuthResponseDto>> RefreshAccessTokenAsync(string? refreshToken)
     {
+        if (string.IsNullOrEmpty(refreshToken))
+            return ServiceResult<AuthResponseDto>.Failure("Không tìm thấy refresh token trong cookie!", ErrorType.Unauthorized);
+
         var session = await _context.Sessions
             .Include(s => s.User)
                 .ThenInclude(u => u!.Role)
@@ -93,29 +98,32 @@ public class TokenService : ITokenService
                            && s.ExpiresAt > DateTime.UtcNow);
 
         if (session == null || !session.IsActive)
-            return null;
+            return ServiceResult<AuthResponseDto>.Failure("Refresh token không hợp lệ hoặc đã hết hạn!", ErrorType.Unauthorized);
 
         var newAccessToken = GenerateAccessToken(session.User!);
 
-        return new AuthResponseDto
+        return ServiceResult<AuthResponseDto>.Success("TOKEN_REFRESHED", new AuthResponseDto
         {
             AccessToken = newAccessToken,
             RefreshToken = refreshToken,
             Message = "Làm mới token thành công!"
-        };
+        });
     }
 
-    public async Task<bool> RevokeRefreshTokenAsync(string refreshToken)
+    public async Task<ServiceResult<object>> RevokeRefreshTokenAsync(string? refreshToken)
     {
+        if (string.IsNullOrEmpty(refreshToken))
+            return ServiceResult<object>.Failure("Không tìm thấy refresh token trong cookie!", ErrorType.Unauthorized);
+
         var session = await _context.Sessions
             .FirstOrDefaultAsync(s => s.Token == refreshToken && !s.IsRevoked);
 
         if (session == null)
-            return false;
+            return ServiceResult<object>.Failure("Không tìm thấy session hoặc token đã bị thu hồi", ErrorType.NotFound);
 
         session.IsRevoked = true;
         await _context.SaveChangesAsync();
-        return true;
+        return ServiceResult<object>.Success("TOKEN_REVOKED");
     }
 
     public string GeneratePasswordResetToken(User user)

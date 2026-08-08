@@ -28,7 +28,7 @@ public class CartService : ICartService
         return cart;
     }
 
-    public async Task<(bool IsSuccess, string Message, CartResponseDto? Data)> GetMyCartAsync(int userId)
+    public async Task<ServiceResult<CartResponseDto>> GetMyCartAsync(int userId)
     {
         var cart = await GetOrCreateCartAsync(userId);
 
@@ -58,19 +58,19 @@ public class CartService : ICartService
             TotalPrice = cartItems.Sum(i => i.Quantity * i.Price)
         };
 
-        return (true, "Thành công", response);
+        return ServiceResult<CartResponseDto>.Success("GET_CART_SUCCESS", response);
     }
 
-    public async Task<(bool IsSuccess, string Message, CartItemDto? Data)> AddItemAsync(int userId, int inventoryId, int quantity)
+    public async Task<ServiceResult<CartItemDto>> AddItemAsync(int userId, int inventoryId, int quantity)
     {
         var cart = await GetOrCreateCartAsync(userId);
 
         var inventory = await _context.Inventories.FindAsync(inventoryId);
         if (inventory == null)
-            return (false, "Không tìm thấy sản phẩm trong kho", null);
+            return ServiceResult<CartItemDto>.Failure("INVENTORY_NOT_FOUND", ErrorType.NotFound);
 
         if (quantity > inventory.Quantity)
-            return (false, $"Số lượng trong kho không đủ (còn {inventory.Quantity})", null);
+            return ServiceResult<CartItemDto>.Failure("INSUFFICIENT_STOCK", ErrorType.Conflict);
 
         var existingItem = await _context.CartItems
             .FirstOrDefaultAsync(ci => ci.CartId == cart.Id && ci.InventoryId == inventoryId);
@@ -79,7 +79,7 @@ public class CartService : ICartService
         {
             var newQty = existingItem.Quantity + quantity;
             if (newQty > inventory.Quantity)
-                return (false, $"Vượt quá số lượng trong kho (còn {inventory.Quantity})", null);
+                return ServiceResult<CartItemDto>.Failure("EXCEED_STOCK_LIMIT", ErrorType.Conflict);
 
             existingItem.Quantity = newQty;
             _context.CartItems.Update(existingItem);
@@ -98,23 +98,23 @@ public class CartService : ICartService
         cart.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        return (true, "Thêm vào giỏ hàng thành công", new CartItemDto { Id = existingItem.Id, InventoryId = inventoryId, Quantity = existingItem.Quantity });
+        return ServiceResult<CartItemDto>.Success("ADD_TO_CART_SUCCESS", new CartItemDto { Id = existingItem.Id, InventoryId = inventoryId, Quantity = existingItem.Quantity });
     }
 
-    public async Task<(bool IsSuccess, string Message, CartItemDto? Data)> UpdateItemAsync(int userId, int itemId, int quantity)
+    public async Task<ServiceResult<CartItemDto>> UpdateItemAsync(int userId, int itemId, int quantity)
     {
         var cart = await GetOrCreateCartAsync(userId);
 
         var item = await _context.CartItems.FirstOrDefaultAsync(ci => ci.Id == itemId && ci.CartId == cart.Id);
         if (item == null)
-            return (false, "Không tìm thấy sản phẩm trong giỏ hàng", null);
+            return ServiceResult<CartItemDto>.Failure("CART_ITEM_NOT_FOUND", ErrorType.NotFound);
 
         if (quantity <= 0)
-            return (false, "Số lượng phải lớn hơn 0", null);
+            return ServiceResult<CartItemDto>.Failure("INVALID_QUANTITY", ErrorType.Validation);
 
         var inventory = await _context.Inventories.FindAsync(item.InventoryId);
         if (inventory != null && quantity > inventory.Quantity)
-            return (false, $"Số lượng trong kho không đủ (còn {inventory.Quantity})", null);
+            return ServiceResult<CartItemDto>.Failure("INSUFFICIENT_STOCK", ErrorType.Conflict);
 
         item.Quantity = quantity;
         cart.UpdatedAt = DateTime.UtcNow;
@@ -122,25 +122,25 @@ public class CartService : ICartService
         _context.CartItems.Update(item);
         await _context.SaveChangesAsync();
 
-        return (true, "Cập nhật thành công", new CartItemDto { Id = item.Id, InventoryId = item.InventoryId, Quantity = quantity });
+        return ServiceResult<CartItemDto>.Success("UPDATE_CART_SUCCESS", new CartItemDto { Id = item.Id, InventoryId = item.InventoryId, Quantity = quantity });
     }
 
-    public async Task<(bool IsSuccess, string Message)> DeleteItemAsync(int userId, int itemId)
+    public async Task<ServiceResult<object>> DeleteItemAsync(int userId, int itemId)
     {
         var cart = await GetOrCreateCartAsync(userId);
 
         var item = await _context.CartItems.FirstOrDefaultAsync(ci => ci.Id == itemId && ci.CartId == cart.Id);
         if (item == null)
-            return (false, "Không tìm thấy sản phẩm trong giỏ hàng");
+            return ServiceResult<object>.Failure("CART_ITEM_NOT_FOUND", ErrorType.NotFound);
 
         _context.CartItems.Remove(item);
         cart.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        return (true, "Đã xóa sản phẩm khỏi giỏ hàng");
+        return ServiceResult<object>.Success("DELETE_CART_ITEM_SUCCESS");
     }
 
-    public async Task<(bool IsSuccess, string Message)> ClearCartAsync(int userId)
+    public async Task<ServiceResult<object>> ClearCartAsync(int userId)
     {
         var cart = await GetOrCreateCartAsync(userId);
 
@@ -150,6 +150,6 @@ public class CartService : ICartService
         cart.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
-        return (true, "Đã xóa toàn bộ giỏ hàng");
+        return ServiceResult<object>.Success("CLEAR_CART_SUCCESS");
     }
 }

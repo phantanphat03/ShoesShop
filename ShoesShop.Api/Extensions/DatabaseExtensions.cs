@@ -1,10 +1,11 @@
+using Microsoft.EntityFrameworkCore;
 using ShoesShop.Api.Data;
 
 namespace ShoesShop.Api.Extensions;
 
 public static class DatabaseExtensions
 {
-    public static async Task SeedDatabaseAsync(this WebApplication app)
+    public static async Task ApplyMigrationsAndSeedAsync(this WebApplication app)
     {
         using var scope = app.Services.CreateScope();
         var services = scope.ServiceProvider;
@@ -15,6 +16,7 @@ public static class DatabaseExtensions
             var env = services.GetRequiredService<IWebHostEnvironment>();
             var logger = services.GetRequiredService<ILogger<Program>>();
 
+            await context.Database.MigrateAsync();
             await DataSeeder.SeedDataAsync(context, env, logger);
         }
         catch (Exception ex)

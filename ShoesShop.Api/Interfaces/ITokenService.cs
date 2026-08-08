@@ -9,11 +9,11 @@ public interface ITokenService
     
     string GenerateRefreshToken();
     
-    Task SaveSessionAsync(int userId, string refreshToken, string? deviceName, string? ipAddress);
+    Task<ServiceResult<object>> SaveSessionAsync(int userId, string refreshToken, string? deviceName, string? ipAddress);
 
-    Task<AuthResponseDto?> RefreshAccessTokenAsync(string refreshToken);
+    Task<ServiceResult<AuthResponseDto>> RefreshAccessTokenAsync(string? refreshToken);
 
-    Task<bool> RevokeRefreshTokenAsync(string refreshToken);
+    Task<ServiceResult<object>> RevokeRefreshTokenAsync(string? refreshToken);
 
     string GeneratePasswordResetToken(User user);
 

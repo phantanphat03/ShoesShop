@@ -5,10 +5,9 @@ using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Controllers.v1.Admin;
 
-[ApiController]
 [Route("api/v1/admin/[controller]")]
 [Authorize(Roles = "Admin")]
-public class RatingsController : ControllerBase
+public class RatingsController : BaseApiController
 {
     private readonly IRatingService _ratingService;
 
@@ -18,22 +17,19 @@ public class RatingsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<ActionResult<PaginatedRatingResponse>> GetAllRatings(
+    public async Task<IActionResult> GetAllRatings(
         [FromQuery] int page = 1,
         [FromQuery] int limit = 20,
         [FromQuery(Name = "min_rating")] int? minRating = null)
     {
         var result = await _ratingService.GetAllRatingsAsync(page, limit, minRating);
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpDelete("{ratingId:int}")]
-    public async Task<ActionResult> DeleteRating(int ratingId)
+    public async Task<IActionResult> DeleteRating(int ratingId)
     {
         var result = await _ratingService.DeleteRatingAdminAsync(ratingId);
-        if (!result.IsSuccess)
-            return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return NoContent();
+        return HandleResult(result);
     }
 }

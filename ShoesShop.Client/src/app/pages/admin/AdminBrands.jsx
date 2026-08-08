@@ -31,7 +31,7 @@ export function AdminBrands() {
       await adminService.createBrand(newName.trim());
       toast.success("Đã thêm thương hiệu");
       setNewName(""); setShowAddForm(false); fetchBrands();
-    } catch (err) { toast.error(err?.response?.data?.detail ?? "Thêm thất bại"); }
+    } catch (err) { toast.error(err?.response?.data?.messageCode ?? "Thêm thất bại"); }
     finally { setAdding(false); }
   };
 
@@ -40,13 +40,13 @@ export function AdminBrands() {
     try {
       await adminService.updateBrand(id, editName.trim());
       toast.success("Đã cập nhật"); setEditingId(null); fetchBrands();
-    } catch (err) { toast.error(err?.response?.data?.detail ?? "Cập nhật thất bại"); }
+    } catch (err) { toast.error(err?.response?.data?.messageCode ?? "Cập nhật thất bại"); }
   };
 
   const handleDelete = async (id, name) => {
     if (!window.confirm(`Xóa thương hiệu "${name}"?`)) return;
     try { await adminService.deleteBrand(id); toast.success("Đã xóa"); fetchBrands(); }
-    catch (err) { toast.error(err?.response?.data?.detail ?? "Xóa thất bại"); }
+    catch (err) { toast.error(err?.response?.data?.messageCode ?? "Xóa thất bại"); }
   };
 
   const filtered = brands.filter(b => b.name.toLowerCase().includes(search.toLowerCase()));

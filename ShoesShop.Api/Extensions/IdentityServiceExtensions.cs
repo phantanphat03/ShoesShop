@@ -35,7 +35,7 @@ public static class IdentityServiceExtensions
                         await ctx.Response.WriteAsJsonAsync(new
                         {
                             isSuccess = false,
-                            message = "Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn.",
+                            messageCode = "UNAUTHORIZED",
                             data = (object?)null
                         });
                     },
@@ -46,7 +46,7 @@ public static class IdentityServiceExtensions
                         await ctx.Response.WriteAsJsonAsync(new
                         {
                             isSuccess = false,
-                            message = "Bạn không có quyền thực hiện hành động này.",
+                            messageCode = "FORBIDDEN",
                             data = (object?)null
                         });
                     }

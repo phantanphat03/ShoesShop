@@ -15,7 +15,7 @@ public class ProductService : IProductService
         _context = context;
     }
 
-    public async Task<(bool IsSuccess, string Message, List<string>? Data)> GetAvailableSizesAsync()
+    public async Task<ServiceResult<List<string>>> GetAvailableSizesAsync()
     {
         var sizes = await _context.Inventories
             .AsNoTracking()
@@ -23,10 +23,10 @@ public class ProductService : IProductService
             .Distinct()
             .OrderBy(s => s)
             .ToListAsync();
-        return (true, "Thành công", sizes);
+        return ServiceResult<List<string>>.Success("GET_SIZES_SUCCESS", sizes);
     }
 
-    public async Task<(bool IsSuccess, string Message, PaginatedProductResponse? Data)> GetProductsAsync(
+    public async Task<ServiceResult<PaginatedProductResponse>> GetProductsAsync(
         int page = 1,
         int limit = 10,
         string? search = null,
@@ -86,7 +86,7 @@ public class ProductService : IProductService
             .Take(limit)
             .ToListAsync();
 
-        return (true, "Thành công", new PaginatedProductResponse
+        return ServiceResult<PaginatedProductResponse>.Success("GET_PRODUCTS_SUCCESS", new PaginatedProductResponse
         {
             PriceStats = priceStats,
             Data = products.Select(MapToProductResponse).ToList(),
@@ -100,7 +100,7 @@ public class ProductService : IProductService
         });
     }
 
-    public async Task<(bool IsSuccess, string Message, Product? Data)> GetProductAsync(int productId)
+    public async Task<ServiceResult<ProductDetailResponse>> GetProductAsync(int productId)
     {
         var product = await _context.Products
             .AsNoTracking()
@@ -110,12 +110,12 @@ public class ProductService : IProductService
             .FirstOrDefaultAsync(p => p.Id == productId);
 
         if (product == null)
-            return (false, "Không tìm thấy sản phẩm.", null);
+            return ServiceResult<ProductDetailResponse>.Failure("PRODUCT_NOT_FOUND", ErrorType.NotFound);
 
-        return (true, "Thành công", product);
+        return ServiceResult<ProductDetailResponse>.Success("GET_PRODUCT_SUCCESS", MapToProductDetailResponse(product));
     }
 
-    public async Task<(bool IsSuccess, string Message, Product? Data)> GetProductBySlugAsync(string slug)
+    public async Task<ServiceResult<ProductDetailResponse>> GetProductBySlugAsync(string slug)
     {
         var product = await _context.Products
             .AsNoTracking()
@@ -125,15 +125,15 @@ public class ProductService : IProductService
             .FirstOrDefaultAsync(p => p.Slug == slug);
 
         if (product == null)
-            return (false, "Không tìm thấy sản phẩm.", null);
+            return ServiceResult<ProductDetailResponse>.Failure("PRODUCT_NOT_FOUND", ErrorType.NotFound);
 
-        return (true, "Thành công", product);
+        return ServiceResult<ProductDetailResponse>.Success("GET_PRODUCT_SUCCESS", MapToProductDetailResponse(product));
     }
 
-    public async Task<(bool IsSuccess, string Message, Product? Data)> CreateProductAsync(ProductCreateRequest request)
+    public async Task<ServiceResult<ProductResponse>> CreateProductAsync(ProductCreateRequest request)
     {
         if (!await _context.Brands.AnyAsync(b => b.Id == request.BrandId))
-            return (false, "Không tìm thấy thương hiệu.", null);
+            return ServiceResult<ProductResponse>.Failure("BRAND_NOT_FOUND", ErrorType.NotFound);
 
         var product = new Product
         {
@@ -154,17 +154,17 @@ public class ProductService : IProductService
 
         _context.Products.Add(product);
         await _context.SaveChangesAsync();
-        return (true, "Tạo sản phẩm thành công", product);
+        return ServiceResult<ProductResponse>.Success("CREATE_PRODUCT_SUCCESS", MapToProductResponse(product));
     }
 
-    public async Task<(bool IsSuccess, string Message, Product? Data)> UpdateProductAsync(int productId, ProductUpdateRequest request)
+    public async Task<ServiceResult<ProductResponse>> UpdateProductAsync(int productId, ProductUpdateRequest request)
     {
         var product = await _context.Products.FindAsync(productId);
         if (product == null)
-            return (false, "Không tìm thấy sản phẩm.", null);
+            return ServiceResult<ProductResponse>.Failure("PRODUCT_NOT_FOUND", ErrorType.NotFound);
 
         if (!await _context.Brands.AnyAsync(b => b.Id == request.BrandId))
-            return (false, "Không tìm thấy thương hiệu.", null);
+            return ServiceResult<ProductResponse>.Failure("BRAND_NOT_FOUND", ErrorType.NotFound);
 
         product.Name = request.Name.Trim();
         product.Slug = request.Slug.Trim();
@@ -179,35 +179,38 @@ public class ProductService : IProductService
         product.UpdatedAt = DateTime.UtcNow;
 
         await _context.SaveChangesAsync();
-        return (true, "Cập nhật sản phẩm thành công", product);
+        return ServiceResult<ProductResponse>.Success("UPDATE_PRODUCT_SUCCESS", MapToProductResponse(product));
     }
 
-    public async Task<(bool IsSuccess, string Message)> DeleteProductAsync(int productId)
+    public async Task<ServiceResult<object>> DeleteProductAsync(int productId)
     {
         var product = await _context.Products.FindAsync(productId);
         if (product == null)
-            return (false, "Không tìm thấy sản phẩm.");
+            return ServiceResult<object>.Failure("PRODUCT_NOT_FOUND", ErrorType.NotFound);
 
         _context.Products.Remove(product);
         await _context.SaveChangesAsync();
-        return (true, "Xóa sản phẩm thành công");
+        return ServiceResult<object>.Success("DELETE_PRODUCT_SUCCESS");
     }
 
-    public async Task<(bool IsSuccess, string Message, Product? Data)> UpdateProductStatusAsync(int productId, string status)
+    public async Task<ServiceResult<ProductResponse>> UpdateProductStatusAsync(int productId, Dictionary<string, string> payload)
     {
+        if (!payload.TryGetValue("status", out var status))
+            return ServiceResult<ProductResponse>.Failure("Không tìm thấy trường status.", ErrorType.Validation);
+
         var allowed = new[] { "DRAFT", "ACTIVE", "DISCONTINUED" };
         var normalized = status?.Trim().ToUpperInvariant();
         if (!allowed.Contains(normalized))
-            return (false, "Trạng thái không hợp lệ.", null);
+            return ServiceResult<ProductResponse>.Failure("INVALID_STATUS", ErrorType.Validation);
 
         var product = await _context.Products.FindAsync(productId);
         if (product == null)
-            return (false, "Không tìm thấy sản phẩm.", null);
+            return ServiceResult<ProductResponse>.Failure("PRODUCT_NOT_FOUND", ErrorType.NotFound);
 
         product.ProductStatus = normalized!;
         product.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
-        return (true, "Cập nhật trạng thái thành công", product);
+        return ServiceResult<ProductResponse>.Success("UPDATE_STATUS_SUCCESS", MapToProductResponse(product));
     }
 
     public static ProductResponse MapToProductResponse(Product product) => new()

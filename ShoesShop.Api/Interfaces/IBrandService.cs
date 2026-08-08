@@ -1,12 +1,15 @@
+using ShoesShop.Api.DTOs;
 using ShoesShop.Api.Models;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace ShoesShop.Api.Interfaces;
 
 public interface IBrandService
 {
-    Task<(bool IsSuccess, string Message, List<Brand>? Data)> GetBrandsAsync();
-    Task<(bool IsSuccess, string Message, Brand? Data)> GetBrandAsync(int brandId);
-    Task<(bool IsSuccess, string Message, Brand? Data)> CreateBrandAsync(string name);
-    Task<(bool IsSuccess, string Message, Brand? Data)> UpdateBrandAsync(int brandId, string name);
-    Task<(bool IsSuccess, string Message)> DeleteBrandAsync(int brandId);
+    Task<ServiceResult<IEnumerable<BrandResponse>>> GetBrandsAsync();
+    Task<ServiceResult<BrandResponse>> GetBrandAsync(int brandId);
+    Task<ServiceResult<BrandResponse>> CreateBrandAsync(string name);
+    Task<ServiceResult<BrandResponse>> UpdateBrandAsync(int brandId, string name);
+    Task<ServiceResult<object>> DeleteBrandAsync(int brandId);
 }

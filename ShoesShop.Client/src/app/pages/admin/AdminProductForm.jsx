@@ -128,7 +128,7 @@ export function AdminProductForm() {
       }
       navigate("/admin/products");
     } catch (error) {
-      const msg = error.response?.data?.detail || (isEdit ? "Cập nhật thất bại" : "Thêm thất bại");
+      const msg = error.response?.data?.messageCode || (isEdit ? "Cập nhật thất bại" : "Thêm thất bại");
       toast.error(typeof msg === "string" ? msg : "Có lỗi xảy ra, vui lòng kiểm tra lại");
     } finally {
       setSubmitting(false);

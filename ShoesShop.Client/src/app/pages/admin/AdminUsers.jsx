@@ -38,7 +38,7 @@ export function AdminUsers() {
   const handleRoleChange = async (userId, newRole) => {
     if (!window.confirm(`Đổi quyền thành "${newRole}"?`)) return;
     try { await adminService.updateUserRole(userId, newRole); toast.success("Đã cập nhật quyền"); fetchUsers(); }
-    catch (err) { toast.error(err?.response?.data?.detail ?? "Cập nhật thất bại"); }
+    catch (err) { toast.error(err?.response?.data?.messageCode ?? "Cập nhật thất bại"); }
   };
 
   const totalPages = Math.ceil(total / limit);

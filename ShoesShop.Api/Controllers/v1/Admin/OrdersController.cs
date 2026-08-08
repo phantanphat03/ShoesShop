@@ -5,10 +5,9 @@ using ShoesShop.Api.Interfaces;
 
 namespace ShoesShop.Api.Controllers.v1.Admin;
 
-[ApiController]
 [Route("api/v1/admin/[controller]")]
 [Authorize(Roles = "Admin")]
-public class OrdersController : ControllerBase
+public class OrdersController : BaseApiController
 {
     private readonly IOrderService _orderService;
 
@@ -27,7 +26,7 @@ public class OrdersController : ControllerBase
         [FromQuery] string? dateTo = null)
     {
         var result = await _orderService.GetAllOrdersAsync(page, limit, status, search, dateFrom, dateTo);
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpGet("export")]
@@ -38,6 +37,9 @@ public class OrdersController : ControllerBase
         [FromQuery] string? dateTo = null)
     {
         var result = await _orderService.ExportOrdersCsvAsync(status, search, dateFrom, dateTo);
+        if (!result.IsSuccess)
+            return HandleResult(result);
+        
         return File(result.Data!, "text/csv", "orders.csv");
     }
 
@@ -45,40 +47,27 @@ public class OrdersController : ControllerBase
     public async Task<IActionResult> BulkUpdateStatus([FromBody] BulkUpdateStatusRequestDto request)
     {
         var result = await _orderService.BulkUpdateStatusAsync(request);
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpGet("{id:int}")]
     public async Task<IActionResult> GetOrder(int id)
     {
         var result = await _orderService.GetAdminOrderDetailAsync(id);
-        if (!result.IsSuccess)
-            return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpPut("{id:int}/status")]
     public async Task<IActionResult> UpdateOrderStatus(int id, [FromBody] UpdateStatusRequestDto request)
     {
         var result = await _orderService.UpdateOrderStatusAsync(id, request);
-        if (!result.IsSuccess)
-        {
-            if (result.Message.Contains("Không tìm thấy"))
-                return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-            return BadRequest(new { isSuccess = false, message = result.Message, data = (object?)null });
-        }
-
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 
     [HttpPatch("{id:int}/note")]
     public async Task<IActionResult> UpdateOrderNote(int id, [FromBody] UpdateNoteRequestDto request)
     {
         var result = await _orderService.UpdateOrderNoteAsync(id, request);
-        if (!result.IsSuccess)
-            return NotFound(new { isSuccess = false, message = result.Message, data = (object?)null });
-
-        return Ok(new { isSuccess = true, message = result.Message, data = result.Data });
+        return HandleResult(result);
     }
 }

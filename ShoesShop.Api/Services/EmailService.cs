@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Mail;
 
+using ShoesShop.Api.DTOs;
+
 namespace ShoesShop.Api.Services;
 
 public class EmailService : Interfaces.IEmailService
@@ -12,7 +14,7 @@ public class EmailService : Interfaces.IEmailService
         _config = config;
     }
 
-    private async Task SendEmailAsync(string toEmail, string subject, string htmlBody)
+    private async Task<bool> SendEmailAsync(string toEmail, string subject, string htmlBody)
     {
         var mailServer = _config["EmailSettings:MailServer"];
         var mailPortStr = _config["EmailSettings:MailPort"];
@@ -24,7 +26,7 @@ public class EmailService : Interfaces.IEmailService
         if (string.IsNullOrEmpty(mailServer) || string.IsNullOrEmpty(mailUsername) || string.IsNullOrEmpty(mailPassword))
         {
             Console.WriteLine("[Email] Bỏ qua gửi email do chưa cấu hình đầy đủ EmailSettings trong appsettings.json");
-            return;
+            return false;
         }
 
         using var client = new SmtpClient(mailServer, mailPort)
@@ -47,14 +49,16 @@ public class EmailService : Interfaces.IEmailService
             Console.WriteLine($"[Email] Sending to {toEmail}...");
             await client.SendMailAsync(mailMessage);
             Console.WriteLine("[Email] Sent successfully.");
+            return true;
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[Email] Failed to send: {ex.Message}");
+            return false;
         }
     }
 
-    public async Task SendVerificationEmailAsync(string email, string token)
+    public async Task<ServiceResult<object>> SendVerificationEmailAsync(string email, string token)
     {
         var clientUrl = _config["EmailSettings:ClientUrl"] ?? "http://localhost:3000";
         var verifyUrl = $"{clientUrl}/verify-email?token={token}";
@@ -68,10 +72,11 @@ public class EmailService : Interfaces.IEmailService
         </a>
         <p>Link có hiệu lực trong <strong>60 phút</strong>.</p>";
 
-        await SendEmailAsync(email, "Xác thực tài khoản ShoesShop", html);
+        var success = await SendEmailAsync(email, "Xác thực tài khoản ShoesShop", html);
+        return success ? ServiceResult<object>.Success("EMAIL_SENT") : ServiceResult<object>.Failure("Gửi email thất bại", ErrorType.InternalServerError);
     }
 
-    public async Task SendResetPasswordEmailAsync(string email, string token)
+    public async Task<ServiceResult<object>> SendResetPasswordEmailAsync(string email, string token)
     {
         var clientUrl = _config["EmailSettings:ClientUrl"] ?? "http://localhost:3000";
         var resetUrl = $"{clientUrl}/reset-password?token={token}";
@@ -86,6 +91,7 @@ public class EmailService : Interfaces.IEmailService
         <p style=""color:#dc2626;"">Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email này.</p>
         <p>Link có hiệu lực trong <strong>15 phút</strong>.</p>";
 
-        await SendEmailAsync(email, "Yêu cầu khôi phục mật khẩu ShoesShop", html);
+        var success = await SendEmailAsync(email, "Yêu cầu khôi phục mật khẩu ShoesShop", html);
+        return success ? ServiceResult<object>.Success("EMAIL_SENT") : ServiceResult<object>.Failure("Gửi email thất bại", ErrorType.InternalServerError);
     }
 }
